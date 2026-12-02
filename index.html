@@ -4195,7 +4195,7 @@ function renderChantierDetailBody(id) {
   editBtn.onclick = () => { closeChantierDetail(); editSousProjet(p.id); };
 
   const children = allProjets.filter(x => x.ref === p.id).sort((a,b) => (a.ordre??9999)-(b.ordre??9999));
-  const tasks    = vzTasksFor(p.id).sort((a,b) => (a.echeance||Infinity) - (b.echeance||Infinity));
+  const tasks    = vzTasksFor(p.id).sort((a,b) => ((a.ordre||9999) - (b.ordre||9999)) || ((a.echeance||9e9) - (b.echeance||9e9)) || (a.id - b.id)); // ordre manuel, puis échéance
 
   body.innerHTML = `
     ${vzSynthHtml(p, tasks)}
