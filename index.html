@@ -1031,6 +1031,13 @@ tr:hover .cr-del-btn { opacity: 1; }
       <button class="btn-add-ghost" style="width:100%;justify-content:center;margin-bottom:8px" onclick="pcfgEnableMultiPilote()">Activer les pilotes multiples</button>
       <div id="pcfgMultiPiloteStatus" class="pcfg-hint" style="margin-bottom:4px"></div>
 
+      <div class="pcfg-section-title">Responsables multiples (tâches)</div>
+      <div class="pcfg-hint" style="margin-bottom:8px">
+        Permet d'attribuer plusieurs responsables à une même tâche (colonne « qui » de la table Taches, convertie en liste de références vers Acteurs). Cette conversion est aussi proposée automatiquement la première fois que tu choisis deux responsables sur une tâche. Fais-la d'abord sur une copie du document.
+      </div>
+      <button class="btn-add-ghost" style="width:100%;justify-content:center;margin-bottom:8px" onclick="pcfgEnableMultiResponsable()">Activer les responsables multiples</button>
+      <div id="pcfgMultiRespStatus" class="pcfg-hint" style="margin-bottom:4px"></div>
+
       <div class="pcfg-section-title">Onglets</div>
       <div class="pcfg-hint" style="margin-bottom:8px">
         Décoche un onglet pour le masquer (les données restent intactes, seul l'affichage change). Le champ personnalise le libellé affiché. Les flèches ▲▼ changent l'ordre. Réglage commun à tous les utilisateurs du document.
@@ -1899,8 +1906,13 @@ tr:hover .cr-del-btn { opacity: 1; }
       <textarea class="form-control" id="ac_description" rows="2" style="resize:vertical"></textarea>
     </div>
     <div class="form-group">
-      <label class="field-label">Responsable</label>
-      <select class="form-control" id="ac_qui"><option value="">— Sélectionner —</option></select>
+      <label class="field-label">Responsable(s)</label>
+      <div class="ms-wrap" id="ac_quiWrap">
+        <div class="ms-tags" id="ac_quiTags" onclick="toggleMsDropdown('ac_quiWrap','ac_quiDrop')">
+          <span class="ms-placeholder" id="ac_quiPlaceholder">— Sélectionner un ou plusieurs acteurs —</span>
+        </div>
+        <div class="ms-dropdown" id="ac_quiDrop"></div>
+      </div>
     </div>
     <div class="form-group">
       <label class="field-label">Échéance</label>
@@ -2347,6 +2359,8 @@ function editMasterProjet() {
 let allActors   = [];
 let allInstances = [];  // raw from fetchTable
 let allActions  = [];
+let acQuiIsList = null;  // Taches.qui est-elle une RefList (plusieurs responsables) ? null = pas encore détecté
+let selectedActionQuis = []; // responsables sélectionnés dans la modale tâche
 let acHasOrdre  = false; // la colonne Taches.ordre existe-t-elle dans le document ?
 let directions  = {};
 let instances   = {};
@@ -2579,7 +2593,7 @@ const PCFG_REQUIRED_TABLES = [
     { id: 'projet',      type: 'Int' },
     { id: 'action',      type: 'Text' },
     { id: 'description', type: 'Text' },
-    { id: 'qui',         type: 'Int' },
+    { id: 'qui',         type: 'RefList:Acteurs' },
     { id: 'echeance',    type: 'Int' },
     { id: 'etat',        type: 'Text' },
     { id: 'priorite',    type: 'Text' },
@@ -4238,13 +4252,13 @@ function renderChantierDetailBody(id) {
         const isDone = t.etat === 'Réalisé';
         const isLate = t.echeance > 0 && !isDone && (t.echeance * 86400000) < Date.now();
         const et  = isLate ? { key: 'En retard', bg: '#FEF2F2', text: '#DC2626' } : (ETAT_KANBAN.find(e => e.key === t.etat) || ETAT_KANBAN[0]);
-        const qui = t.qui ? allActors.find(a => a.id === t.qui) : null;
+        const qui = acQuiNoms(t);
         return `<div class="vz-task-row" onclick="closeChantierDetail();openActionModal(${t.id})">
           <span class="vz-pill" style="background:${et.bg};color:${et.text};flex-shrink:0;margin-top:1px">${esc(et.key)}</span>
           <div class="vz-task-body">
             <span class="vz-task-label">${esc(t.action || 'Sans intitulé')}</span>
             ${(qui || t.echeance) ? `<div class="vz-task-meta-row">
-              ${qui ? `<span class="vz-task-meta">${esc(qui.nom)}</span>` : ''}
+              ${qui ? `<span class="vz-task-meta">${esc(qui)}</span>` : ''}
               ${t.echeance ? `<span class="vz-task-meta"${isLate ? ' style="color:var(--danger);font-weight:600"' : ''}>${isLate ? '⚠ ' : ''}${fmtDateShort(t.echeance)}</span>` : ''}
             </div>` : ''}
           </div>
@@ -6033,11 +6047,11 @@ function renderMindmap() {
       .forEach(a => {
         const isDone  = a.etat === 'Réalisé';
         const isLate  = a.echeance > 0 && !isDone && (a.echeance * 86400000) < now;
-        const actor   = a.qui ? allActors.find(x => x.id === a.qui) : null;
+        const actorNoms = acQuiNoms(a);
         node.children.push({
           id:       'ac_' + a.id,
           label:    a.action || '—',
-          sublabel: actor ? actor.nom : '',
+          sublabel: actorNoms,
           type:     'tache',
           done:     isDone,
           late:     isLate,
@@ -7111,6 +7125,88 @@ function getRefList(val) {
   if (typeof val==='string'&&val!=='') return [val];
   return [];
 }
+// ── Responsables multiples d'une tâche (Taches.qui : Int ou RefList:Acteurs) ──
+async function acDetectQuiList(t) {
+  if (acQuiIsList === true) return;
+  try {
+    const tabs = await grist.docApi.fetchTable('_grist_Tables');
+    const cols = await grist.docApi.fetchTable('_grist_Tables_column');
+    const ti = tabs.tableId.indexOf('Taches');
+    const tid = ti >= 0 ? tabs.id[ti] : null;
+    for (let i = 0; i < cols.id.length; i++) {
+      if (cols.parentId[i] === tid && cols.colId[i] === 'qui') {
+        acQuiIsList = String(cols.type[i] || '').startsWith('RefList');
+        return;
+      }
+    }
+  } catch(e) { /* métadonnées inaccessibles : repli sur les données */ }
+  acQuiIsList = !!(t && Array.isArray(t.qui) && t.qui.some(v => Array.isArray(v)));
+}
+function acQuiIds(a) { return (a && a.quis && a.quis.length) ? a.quis : (a && a.qui ? [a.qui] : []); }
+function acQuiActors(a) {
+  const seen = new Set();
+  return acQuiIds(a).map(id => allActors.find(x => x.id === id)).filter(x => { if (!x || seen.has(x.id)) return false; seen.add(x.id); return true; });
+}
+function acQuiNoms(a) { return acQuiActors(a).map(x => x.nom).join(', '); }
+function acQuiInitials(x) { return (x.nom||'?').split(' ').map(w=>w[0]||'').join('').slice(0,2).toUpperCase(); }
+function acQuiChipsHtml(a) {
+  const acts = acQuiActors(a);
+  if (!acts.length) return '<span style="color:var(--text-muted)">—</span>';
+  return '<span style="display:inline-flex;flex-wrap:wrap;gap:4px 10px">' + acts.map(x => {
+    const prc = roleColors[x.role] || { avatar: '#6B7280' };
+    return `<span class="ac-resp"><span class="ac-resp-dot" style="background:${prc.avatar}">${acQuiInitials(x)}</span>${esc(x.nom)}</span>`;
+  }).join('') + '</span>';
+}
+
+// ── Multiselect responsables (modale tâche) ──
+function setSelectedActionQuis(ids) {
+  selectedActionQuis = (ids || []).map(Number).filter(v => !isNaN(v) && v > 0);
+  refreshActionQuiMsUI();
+}
+function toggleActionQuiItem(id) {
+  const nid = parseInt(id);
+  const idx = selectedActionQuis.indexOf(nid);
+  if (idx === -1) selectedActionQuis.push(nid); else selectedActionQuis.splice(idx, 1);
+  refreshActionQuiMsUI();
+}
+function refreshActionQuiMsUI() {
+  const tagsEl = document.getElementById('ac_quiTags');
+  const ph     = document.getElementById('ac_quiPlaceholder');
+  const drop   = document.getElementById('ac_quiDrop');
+  if (!tagsEl) return;
+  tagsEl.querySelectorAll('.ms-tag').forEach(el => el.remove());
+  if (!selectedActionQuis.length) { if (ph) ph.style.display = ''; }
+  else {
+    if (ph) ph.style.display = 'none';
+    selectedActionQuis.forEach(id => {
+      const a = allActors.find(x => x.id === id); if (!a) return;
+      const tag = document.createElement('span');
+      tag.className = 'ms-tag';
+      tag.innerHTML = `${esc(a.nom)}<span class="ms-tag-x" onclick="event.stopPropagation();toggleActionQuiItem(${id})">×</span>`;
+      tagsEl.appendChild(tag);
+    });
+  }
+  if (drop) drop.querySelectorAll('.ms-item').forEach(item => {
+    item.classList.toggle('sel', selectedActionQuis.includes(parseInt(item.dataset.id)));
+  });
+}
+
+async function pcfgEnableMultiResponsable() {
+  const el = document.getElementById('pcfgMultiRespStatus');
+  const setStatus = html => { if (el) el.innerHTML = html; };
+  if (typeof grist === 'undefined') { setStatus('Indisponible hors de Grist (mode démo).'); return; }
+  setStatus('Conversion en cours…');
+  try {
+    await grist.docApi.applyUserActions([['ModifyColumn', 'Taches', 'qui', { type: 'RefList:Acteurs' }]]);
+    acQuiIsList = true;
+    setStatus('✓ La colonne « qui » de Taches accepte désormais plusieurs responsables. Vérifie que les responsables déjà renseignés sont conservés.');
+    await fetchActions();
+    if (acMode === 'kanban') renderKanban(); else renderActions();
+  } catch (e) {
+    setStatus('Erreur lors de la conversion : ' + e.message);
+  }
+}
+
 function resolveInstId(v) {
   if (typeof v==='number') return v;
   const o = instances[v]; return o ? o.id : null;
@@ -7227,6 +7323,7 @@ async function fetchActions() {
     const t = await grist.docApi.fetchTable('Taches');
     allActions = [];
     acHasOrdre = !!(t && Array.isArray(t.ordre));
+    await acDetectQuiList(t);
     if (t && t.id) {
       t.id.forEach((id, i) => {
         allActions.push({
@@ -7234,7 +7331,8 @@ async function fetchActions() {
           projet:      t.projet?.[i]      || 0,
           action:      t.action?.[i]      || '',
           description: t.description?.[i] || '',
-          qui:         t.qui?.[i]         || 0,
+          qui:         (getRefList(t.qui?.[i]).map(Number).find(v => v > 0)) || 0,   // 1er responsable (compatibilité)
+          quis:        getRefList(t.qui?.[i]).map(Number).filter(v => !isNaN(v) && v > 0), // tous les responsables
           echeance:    t.echeance?.[i]    || null,
           etat:        t.etat?.[i]        || 'En cours',
           priorite:    t.priorite?.[i]    || '',
@@ -7482,7 +7580,7 @@ function renderActions() {
   if (search) data = data.filter(a =>
     (a.action + a.description).toLowerCase().includes(search)
     || (allProjets.find(p => p.id === a.projet)?.nom || '').toLowerCase().includes(search)
-    || (allActors.find(ac => ac.id === a.qui)?.nom || '').toLowerCase().includes(search)
+    || acQuiNoms(a).toLowerCase().includes(search)
   );
   if (fProj) data = data.filter(a => String(a.projet) === fProj);
   if (fEtat) data = data.filter(a => a.etat === fEtat);
@@ -7516,14 +7614,9 @@ function renderActions() {
     </tr></thead>
     <tbody>${data.map(a => {
       const proj    = allProjets.find(p => p.id === a.projet);
-      const actor   = allActors.find(ac => ac.id === a.qui);
       const pLabel  = proj ? (proj.code ? proj.code + ' — ' + proj.nom : proj.nom) : '—';
       const pShort  = proj ? (proj.code || proj.nom) : '—';
-      const prc     = actor ? (roleColors[actor.role] || { avatar: '#6B7280' }) : { avatar: '#6B7280' };
-      const ini     = actor ? (actor.nom||'?').split(' ').map(w=>w[0]).join('').slice(0,2).toUpperCase() : '?';
-      const respHtml = actor
-        ? `<span class="ac-resp"><span class="ac-resp-dot" style="background:${prc.avatar}">${ini}</span>${esc(actor.nom)}</span>`
-        : '<span style="color:var(--text-muted)">—</span>';
+      const respHtml = acQuiChipsHtml(a);
       const echeanceHtml = a.echeance ? fmtDateShort(a.echeance) : '<span style="color:var(--text-muted)">—</span>';
       const enRetard = a.echeance && a.etat !== 'Réalisé' && (a.echeance * 86400 * 1000) < Date.now();
       const echeanceStyle = enRetard ? 'color:#DC2626;font-weight:500' : '';
@@ -7643,13 +7736,22 @@ function openActionModal(id = null, preEtat = null, preProjetId = null) {
   document.getElementById('actionModalTitle').textContent = id ? "Modifier l'action" : "Nouvelle action";
   document.getElementById('ac_saveLabel').textContent = 'Enregistrer';
 
-  // Populate qui select
-  const qSel = document.getElementById('ac_qui');
-  while (qSel.options.length > 1) qSel.remove(1);
-  allActors
-    .filter((a, i, arr) => arr.findIndex(x => x.id === a.id) === i && typeof a.id === 'number')
-    .sort((a, b) => (a.nom||'').localeCompare(b.nom||'', 'fr'))
-    .forEach(a => qSel.appendChild(new Option(a.nom + (a.role ? ' — ' + a.role : ''), a.id)));
+  // Populate responsables (multiselect)
+  const quiDrop = document.getElementById('ac_quiDrop');
+  if (quiDrop) {
+    quiDrop.innerHTML = '';
+    allActors
+      .filter((a, i, arr) => arr.findIndex(x => x.id === a.id) === i && typeof a.id === 'number')
+      .sort((a, b) => (a.nom||'').localeCompare(b.nom||'', 'fr'))
+      .forEach(a => {
+        const el = document.createElement('div');
+        el.className = 'ms-item';
+        el.dataset.id = a.id;
+        el.innerHTML = `<span>${esc(a.nom + (a.role ? ' — ' + a.role : ''))}</span><span class="ms-check">✓</span>`;
+        el.addEventListener('click', e => { e.stopPropagation(); toggleActionQuiItem(a.id); });
+        quiDrop.appendChild(el);
+      });
+  }
 
   let acVal = '';
   if (id) {
@@ -7658,7 +7760,7 @@ function openActionModal(id = null, preEtat = null, preProjetId = null) {
       acVal = a.projet ? String(a.projet) : '';
       document.getElementById('ac_action').value      = a.action      || '';
       document.getElementById('ac_description').value = a.description || '';
-      qSel.value = a.qui || '';
+      setSelectedActionQuis(acQuiIds(a));
       document.getElementById('ac_etat').value        = a.etat        || 'En cours';
       document.getElementById('ac_echeance').value    = toDateInput(a.echeance);
     }
@@ -7666,7 +7768,7 @@ function openActionModal(id = null, preEtat = null, preProjetId = null) {
     acVal = preProjetId ? String(preProjetId) : (document.getElementById('kbFilterProjet')?.value || '');
     document.getElementById('ac_action').value      = '';
     document.getElementById('ac_description').value = '';
-    qSel.value = document.getElementById('kbFilterPilote')?.value || '';
+    setSelectedActionQuis(document.getElementById('kbFilterPilote')?.value ? [parseInt(document.getElementById('kbFilterPilote').value)] : []);
     document.getElementById('ac_etat').value        = preEtat || 'A faire';
     document.getElementById('ac_echeance').value    = '';
   }
@@ -7692,6 +7794,7 @@ function openActionModal(id = null, preEtat = null, preProjetId = null) {
 }
 
 function closeActionModal() {
+  closeMsDropdown('ac_quiWrap','ac_quiDrop');
   document.getElementById('actionModalOverlay').classList.remove('open');
   editingActionId = null;
 }
@@ -7703,11 +7806,18 @@ async function saveAction() {
     projet:      parseInt(document.getElementById('ac_projet').value)   || 0,
     action:      actionVal,
     description: document.getElementById('ac_description').value.trim() || null,
-    qui:         parseInt(document.getElementById('ac_qui').value)       || 0,
+    qui:         0, // renseigné ci-dessous selon le type de la colonne
     etat:        document.getElementById('ac_etat').value,
     echeance:    fromDateInput(document.getElementById('ac_echeance').value),
   };
   try {
+    const quis = selectedActionQuis.map(Number).filter(v => v > 0);
+    if (quis.length > 1 && !acQuiIsList) {
+      if (!confirm("Pour attribuer plusieurs responsables, la colonne « qui » de la table Taches doit être convertie en liste de références vers Acteurs.\nLes responsables déjà renseignés sont normalement conservés (à vérifier ensuite).\n\nConvertir la colonne maintenant ?")) return;
+      await grist.docApi.applyUserActions([['ModifyColumn', 'Taches', 'qui', { type: 'RefList:Acteurs' }]]);
+      acQuiIsList = true;
+    }
+    fields.qui = acQuiIsList ? (quis.length ? ['L', ...quis] : null) : (quis[0] || 0);
     if (editingActionId) {
       await grist.docApi.applyUserActions([['UpdateRecord','Taches',editingActionId,fields]]);
       showToast('Action mise à jour');
@@ -7788,7 +7898,7 @@ const pSel = document.getElementById('kbFilterPilote');
 if (pSel) {
   const cur = pSel.value;
   while (pSel.options.length > 1) pSel.remove(1);
-  const piloteIds = new Set(allActions.map(a => a.qui).filter(Boolean));
+  const piloteIds = new Set(allActions.flatMap(a => acQuiIds(a)));
   allActors
     .filter(a => typeof a.id === 'number' && piloteIds.has(a.id))
     .sort((a,b) => (a.nom||'').localeCompare(b.nom||'','fr'))
@@ -7862,7 +7972,7 @@ function renderKanban() {
   collect(parseInt(fProjet));
   data = data.filter(a => subIds.has(a.projet));
 }
-  if (fPilote)  data = data.filter(a => String(a.qui) === fPilote);
+  if (fPilote)  data = data.filter(a => acQuiIds(a).some(id => String(id) === fPilote));
   if (fTheme) data = data.filter(a => {
     const p = allProjets.find(x => x.id === a.projet);
     return p && parseThemes(p.theme).includes(fTheme);
@@ -7873,8 +7983,8 @@ function renderKanban() {
   if (fEcheance === 'none')     data = data.filter(a => !a.echeance || a.echeance === 0);
   if (search) data = data.filter(a => {
     const projet = allProjets.find(p => p.id === a.projet);
-    const qui    = a.qui ? allActors.find(x => x.id === a.qui) : null;
-    const text = [a.action, a.description, projet?.nom, projet?.code, qui?.nom].filter(Boolean).join(' ').toLowerCase();
+    const qui    = acQuiNoms(a);
+    const text = [a.action, a.description, projet?.nom, projet?.code, qui].filter(Boolean).join(' ').toLowerCase();
     return text.includes(search);
   });
 
@@ -7927,7 +8037,7 @@ return `<div class="kb-col" data-col-id="${esc(col.id)}">
 }
 function kanbanCard(a, compact = false) {
   const projet   = allProjets.find(p => p.id === a.projet);
-  const pilote   = a.qui ? allActors.find(x => x.id === a.qui) : null;
+  const pilotes  = acQuiActors(a);
   const etatConf = ETAT_KANBAN.find(e => e.key === a.etat) || ETAT_KANBAN[0];
 
   // Badge sous-projet
@@ -7937,14 +8047,11 @@ function kanbanCard(a, compact = false) {
   const themeHtml = projet ? themeBadgesHtml(projet.theme, true) : '';
 
   // Avatar pilote
-  const avatarHtml = pilote
-    ? (() => {
-        const initials = pilote.nom.split(' ').map(w=>w[0]||'').slice(0,2).join('').toUpperCase();
-        const rc = allActors.find(a => a.id === pilote.id);
-        const col = rc ? (roleColors[rc.role]?.avatar || '#6B7280') : '#6B7280';
-        return `<span class="kb-card-avatar" style="background:${col}" title="${esc(pilote.nom)}">${initials}</span>`;
-      })()
-    : '';
+  const avatarHtml = pilotes.map(pilote => {
+    const initials = pilote.nom.split(' ').map(w=>w[0]||'').slice(0,2).join('').toUpperCase();
+    const col = roleColors[pilote.role]?.avatar || '#6B7280';
+    return `<span class="kb-card-avatar" style="background:${col}" title="${esc(pilote.nom)}">${initials}</span>`;
+  }).join('');
 
   // Date échéance
   let dateHtml = '';
@@ -8292,12 +8399,12 @@ function showGanttTaskInfo(evt, id) {
   const tip = document.getElementById('ganttTooltip');
   if (!t || !tip) return;
 
-  const qui = t.qui ? allActors.find(a => a.id === t.qui) : null;
+  const qui = acQuiNoms(t);
   const echeanceStr = t.echeance > 0 ? new Date(t.echeance * 86400000).toLocaleDateString('fr-FR', { day: '2-digit', month: 'short', year: 'numeric' }) : null;
   const done = t.etat === 'Réalisé';
 
   tip.innerHTML = `<strong style="display:block;margin-bottom:4px">${esc(t.action || '(tâche sans nom)')}</strong>
-    <span style="font-size:11px;color:var(--text-muted)">${qui ? esc(qui.nom) : 'Responsable non défini'}</span><br>
+    <span style="font-size:11px;color:var(--text-muted)">${qui ? esc(qui) : 'Responsable non défini'}</span><br>
     <span style="font-size:11px;color:var(--text-muted)">Échéance : ${echeanceStr || '—'}</span><br>
     <span style="font-size:11px;font-weight:600;color:${done ? '#1A7A4F' : '#DC2626'}">${esc(t.etat || 'En cours')}</span>
     ${t.description ? `<br><span style="font-size:11px;color:var(--text-muted)">${esc(t.description)}</span>` : ''}`;
@@ -8885,7 +8992,7 @@ function renderActionsByProjet(data) {
     return `<div class="tl-action" onmouseenter="this.querySelector('.acp-btns').style.opacity='1'" onmouseleave="this.querySelector('.acp-btns').style.opacity='0'">
       <div class="tl-action-top">
         <span class="acp-action${done?' acp-done':''}">${esc(a.action)}</span>
-        ${actor ? `<span class="pilote-inline"><span class="pilote-av" style="background:${prc.avatar}">${ini}</span>${esc(actor.nom)}</span>` : ''}
+        ${acQuiActors(a).map(x => { const c = roleColors[x.role] || { avatar: '#6B7280' }; return `<span class="pilote-inline"><span class="pilote-av" style="background:${c.avatar}">${acQuiInitials(x)}</span>${esc(x.nom)}</span>`; }).join('')}
         ${echStr ? `<span class="acp-meta${enRet?' acp-late':''}">${echStr}${enRet?' \u26a0':''}</span>` : ''}
         <select class="etat-select ${etatCls}" onchange="saveActionEtat(${a.id},this.value,this)" onclick="event.stopPropagation()">${etatOpts}</select>
         <span class="acp-btns" style="opacity:0;transition:opacity 0.1s;flex-shrink:0">
@@ -10208,7 +10315,7 @@ function buildKpiSectionsHtml() {
 
   // Top pilotes de tâches
   const piloteCounts = {};
-  actions.filter(a => a.qui).forEach(a => { piloteCounts[a.qui] = (piloteCounts[a.qui] || 0) + 1; });
+  actions.forEach(a => acQuiIds(a).forEach(id => { piloteCounts[id] = (piloteCounts[id] || 0) + 1; }));
   const actorsUniq = [...new Map(allActors.map(a => [a.id, a])).values()];
   const topPilotes = Object.entries(piloteCounts)
     .sort(([,a],[,b]) => b - a)
@@ -10351,11 +10458,12 @@ function renderDataviz() {
   // Par responsable (barres : total, part réalisée)
   const byActor = {};
   acts.forEach(a => {
-    const actor = a.qui ? allActors.find(x => x.id === a.qui) : null;
-    const k = actor ? actor.nom : 'Non assigné';
-    if (!byActor[k]) byActor[k] = { n: 0, d: 0 };
-    byActor[k].n++;
-    if (isDone(a)) byActor[k].d++;
+    const noms = acQuiActors(a).map(x => x.nom);
+    (noms.length ? noms : ['Non assigné']).forEach(k => {
+      if (!byActor[k]) byActor[k] = { n: 0, d: 0 };
+      byActor[k].n++;
+      if (isDone(a)) byActor[k].d++;
+    });
   });
   const actorEntries = Object.entries(byActor).sort((x, y) => y[1].n - x[1].n).slice(0, 8);
   const maxN = actorEntries.length ? actorEntries[0][1].n : 1;
@@ -10864,11 +10972,11 @@ function renderObeya() {
     </div>`;
 
   const actionRow = (a) => {
-    const actor = a.qui ? allActors.find(x => x.id === a.qui) : null;
+    const actor = acQuiNoms(a);
     return `<div class="obeya-list-item">
       <span class="obeya-dot" style="background:${etatAcDot(a.etat)}"></span>
       <span class="obeya-list-main">${esc(a.action || '—')}</span>
-      <span class="obeya-list-meta">${actor ? esc(actor.nom) : '—'} · ${fmtDateShort(a.echeance)}</span>
+      <span class="obeya-list-meta">${actor ? esc(actor) : '—'} · ${fmtDateShort(a.echeance)}</span>
     </div>`;
   };
 
@@ -10972,14 +11080,14 @@ function buildObeyaZoomContent(kind) {
   }
 
   const bigActionRow = (a) => {
-    const actor = a.qui ? allActors.find(x => x.id === a.qui) : null;
+    const actor = acQuiNoms(a);
     return `<div class="obeya-zoom-row">
       <span class="obeya-dot obeya-dot-lg" style="background:${etatAcDot(a.etat)}"></span>
       <div class="obeya-zoom-row-main">
         <div class="obeya-zoom-row-title">${esc(a.action || '—')}</div>
         ${a.description ? `<div class="obeya-zoom-row-sub">${esc(a.description)}</div>` : ''}
       </div>
-      <span class="obeya-zoom-row-meta">${actor ? esc(actor.nom) : '—'}</span>
+      <span class="obeya-zoom-row-meta">${actor ? esc(actor) : '—'}</span>
       <span class="obeya-zoom-row-date">${fmtDateShort(a.echeance)}</span>
     </div>`;
   };
