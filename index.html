@@ -923,6 +923,9 @@ tr:hover .cr-del-btn { opacity: 1; }
 .vz-task-row.ac-drop-before { box-shadow: inset 0 2px 0 0 #3B5BDB; }
 .vz-task-row.ac-drop-after { box-shadow: inset 0 -2px 0 0 #3B5BDB; }
 .vz-task-row .ac-drag-handle { margin-top: 3px; }
+.vz-task-del { opacity: 0; flex-shrink: 0; margin-top: 1px; transition: opacity .1s; }
+.vz-task-row:hover .vz-task-del { opacity: 1; }
+@media (hover: none) { .vz-task-del { opacity: 1; } }
 .vz-task-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
 .vz-task-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
 .vz-task-label { color: var(--text-primary); }
@@ -4331,6 +4334,9 @@ function renderChantierDetailBody(id) {
               ${t.echeance ? `<span class="vz-task-meta"${isLate ? ' style="color:var(--danger);font-weight:600"' : ''}>${isLate ? '⚠ ' : ''}${fmtDateShort(t.echeance)}</span>` : ''}
             </div>` : ''}
           </div>
+          <button class="btn-icon del vz-task-del" title="Supprimer la tâche" onclick="event.stopPropagation();deleteAction(${t.id})">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6M9 6V4h6v2"/></svg>
+          </button>
         </div>`;
       }).join('') : '<div class="vz-detail-text" style="color:var(--text-muted)">Aucune tâche pour ce chantier.</div>'}
     </div>
