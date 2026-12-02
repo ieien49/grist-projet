@@ -920,6 +920,9 @@ tr:hover .cr-del-btn { opacity: 1; }
 .vz-task-row { display: flex; align-items: flex-start; gap: 8px; padding: 8px 4px; border-bottom: 1px solid var(--border); cursor: pointer; font-size: 12.5px; }
 .vz-task-row:last-child { border-bottom: none; }
 .vz-task-row:hover { background: var(--surface2); }
+.vz-task-row.ac-drop-before { box-shadow: inset 0 2px 0 0 #3B5BDB; }
+.vz-task-row.ac-drop-after { box-shadow: inset 0 -2px 0 0 #3B5BDB; }
+.vz-task-row .ac-drag-handle { margin-top: 3px; }
 .vz-task-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
 .vz-task-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
 .vz-task-label { color: var(--text-primary); }
@@ -3794,6 +3797,68 @@ function vzTasksFor(projetId) {
   return allActions.filter(a => a.projet === projetId);
 }
 
+// Ordre d'affichage des tâches d'un chantier : ordre manuel, puis échéance
+function vzTaskCmp(a, b) {
+  return ((a.ordre||9999) - (b.ordre||9999)) || ((a.echeance||9e9) - (b.echeance||9e9)) || (a.id - b.id);
+}
+
+// ── Glisser-déposer des tâches dans le détail d'un chantier ──
+let vzDragTaskId = null;
+
+function vzTaskDragStart(e, id) {
+  vzDragTaskId = id;
+  e.dataTransfer.effectAllowed = 'move';
+  try { e.dataTransfer.setData('text/plain', String(id)); } catch(_) {}
+  e.currentTarget.classList.add('ac-dragging');
+}
+function vzTaskDragOver(e, id) {
+  if (vzDragTaskId === null || id === vzDragTaskId) return;
+  e.preventDefault();
+  e.dataTransfer.dropEffect = 'move';
+  const row = e.currentTarget;
+  const rect = row.getBoundingClientRect();
+  const before = (e.clientY - rect.top) < rect.height / 2;
+  row.classList.toggle('ac-drop-before', before);
+  row.classList.toggle('ac-drop-after', !before);
+}
+function vzTaskDragLeave(e) {
+  e.currentTarget.classList.remove('ac-drop-before', 'ac-drop-after');
+}
+function vzTaskDragEnd(e) {
+  e.currentTarget.classList.remove('ac-dragging');
+  document.querySelectorAll('.vz-task-row.ac-drop-before,.vz-task-row.ac-drop-after').forEach(el => el.classList.remove('ac-drop-before', 'ac-drop-after'));
+}
+async function vzTaskDrop(e, targetId, projetId) {
+  e.preventDefault();
+  const row    = e.currentTarget;
+  const before = row.classList.contains('ac-drop-before');
+  row.classList.remove('ac-drop-before', 'ac-drop-after');
+  const dragId = vzDragTaskId;
+  vzDragTaskId = null;
+  if (dragId === null || dragId === targetId) return;
+
+  const list = vzTasksFor(projetId).sort(vzTaskCmp);
+  const from = list.findIndex(a => a.id === dragId);
+  if (from === -1) return;
+  const [moved] = list.splice(from, 1);
+  let to = list.findIndex(a => a.id === targetId);
+  if (to === -1) return;
+  if (!before) to += 1;
+  list.splice(to, 0, moved);
+
+  const actions = [];
+  if (!acHasOrdre) actions.push(['AddColumn', 'Taches', 'ordre', { type: 'Int' }]);
+  list.forEach((a, i) => actions.push(['UpdateRecord', 'Taches', a.id, { ordre: (i + 1) * 10 }]));
+  try {
+    await grist.docApi.applyUserActions(actions);
+    acHasOrdre = true;
+    list.forEach((a, i) => { a.ordre = (i + 1) * 10; });
+    showToast('Ordre mis à jour');
+    refreshChantierDetailIfOpen();
+    if (acMode === 'actions') renderActions();
+  } catch(err) { showToast(err.message, 'error'); }
+}
+
 function vzProgress(projetId) {
   const tasks = vzTasksFor(projetId);
   if (!tasks.length) return null;
@@ -4209,7 +4274,7 @@ function renderChantierDetailBody(id) {
   editBtn.onclick = () => { closeChantierDetail(); editSousProjet(p.id); };
 
   const children = allProjets.filter(x => x.ref === p.id).sort((a,b) => (a.ordre??9999)-(b.ordre??9999));
-  const tasks    = vzTasksFor(p.id).sort((a,b) => ((a.ordre||9999) - (b.ordre||9999)) || ((a.echeance||9e9) - (b.echeance||9e9)) || (a.id - b.id)); // ordre manuel, puis échéance
+  const tasks    = vzTasksFor(p.id).sort(vzTaskCmp); // ordre manuel, puis échéance
 
   body.innerHTML = `
     ${vzSynthHtml(p, tasks)}
@@ -4253,7 +4318,11 @@ function renderChantierDetailBody(id) {
         const isLate = t.echeance > 0 && !isDone && (t.echeance * 86400000) < Date.now();
         const et  = isLate ? { key: 'En retard', bg: '#FEF2F2', text: '#DC2626' } : (ETAT_KANBAN.find(e => e.key === t.etat) || ETAT_KANBAN[0]);
         const qui = acQuiNoms(t);
-        return `<div class="vz-task-row" onclick="closeChantierDetail();openActionModal(${t.id})">
+        return `<div class="vz-task-row" draggable="true"
+          ondragstart="vzTaskDragStart(event,${t.id})" ondragover="vzTaskDragOver(event,${t.id})" ondragleave="vzTaskDragLeave(event)"
+          ondrop="vzTaskDrop(event,${t.id},${p.id})" ondragend="vzTaskDragEnd(event)"
+          onclick="closeChantierDetail();openActionModal(${t.id})">
+          <svg class="ac-drag-handle" width="11" height="11" viewBox="0 0 24 24" fill="currentColor" title="Glisser pour réordonner"><circle cx="9" cy="6" r="1.5"/><circle cx="15" cy="6" r="1.5"/><circle cx="9" cy="12" r="1.5"/><circle cx="15" cy="12" r="1.5"/><circle cx="9" cy="18" r="1.5"/><circle cx="15" cy="18" r="1.5"/></svg>
           <span class="vz-pill" style="background:${et.bg};color:${et.text};flex-shrink:0;margin-top:1px">${esc(et.key)}</span>
           <div class="vz-task-body">
             <span class="vz-task-label">${esc(t.action || 'Sans intitulé')}</span>
