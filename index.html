@@ -132,6 +132,13 @@ tr:hover .frt-drag-handle { opacity: 1; }
 .frt-dragging { opacity: 0.4; }
 .frt-drop-before td:first-child > div { box-shadow: inset 0 2px 0 0 #3B5BDB; }
 .frt-drop-after td:first-child > div { box-shadow: inset 0 -2px 0 0 #3B5BDB; }
+/* Suivi des tâches : réordonnancement par glisser-déposer */
+.ac-drag-handle { cursor: grab; color: var(--text-muted); opacity: .55; flex-shrink: 0; vertical-align: middle; }
+tr:hover .ac-drag-handle { opacity: 1; }
+.ac-drag-handle:active { cursor: grabbing; }
+.ac-dragging { opacity: .4; }
+.ac-drop-before td { box-shadow: inset 0 2px 0 0 #3B5BDB; }
+.ac-drop-after td { box-shadow: inset 0 -2px 0 0 #3B5BDB; }
   
 #frtTable { max-width: none !important; margin: 0 !important; width: 100% !important; }
 .table-wrap   { flex: 1; overflow: auto; background: var(--bg); padding: 0; }
@@ -2340,6 +2347,7 @@ function editMasterProjet() {
 let allActors   = [];
 let allInstances = [];  // raw from fetchTable
 let allActions  = [];
+let acHasOrdre  = false; // la colonne Taches.ordre existe-t-elle dans le document ?
 let directions  = {};
 let instances   = {};
 let couleurs    = {};
@@ -2575,6 +2583,7 @@ const PCFG_REQUIRED_TABLES = [
     { id: 'echeance',    type: 'Int' },
     { id: 'etat',        type: 'Text' },
     { id: 'priorite',    type: 'Text' },
+    { id: 'ordre',       type: 'Int' },
   ]},
   { id: 'Decisions', label: 'Décisions', cols: [
     { id: 'instance',     type: 'Int' },
@@ -7217,6 +7226,7 @@ async function fetchActions() {
   try {
     const t = await grist.docApi.fetchTable('Taches');
     allActions = [];
+    acHasOrdre = !!(t && Array.isArray(t.ordre));
     if (t && t.id) {
       t.id.forEach((id, i) => {
         allActions.push({
@@ -7228,6 +7238,7 @@ async function fetchActions() {
           echeance:    t.echeance?.[i]    || null,
           etat:        t.etat?.[i]        || 'En cours',
           priorite:    t.priorite?.[i]    || '',
+          ordre:       t.ordre?.[i]       || 0,   // 0 = non ordonné → placé en dernier
         });
       });
     }
@@ -7476,12 +7487,9 @@ function renderActions() {
   if (fProj) data = data.filter(a => String(a.projet) === fProj);
   if (fEtat) data = data.filter(a => a.etat === fEtat);
 
-  data.sort((a, b) => {
-    let va = a[acSortCol] ?? '', vb = b[acSortCol] ?? '';
-    if (typeof va === 'string') va = va.toLowerCase();
-    if (typeof vb === 'string') vb = vb.toLowerCase();
-    return va < vb ? -acSortDir : va > vb ? acSortDir : 0;
-  });
+  // Réordonnancement manuel possible uniquement dans la vue « Suivi des tâches » filtrée sur un sous-projet
+  const canReorder = acMode === 'actions' && !!fProj;
+  data.sort(acSortFn((acSortCol === 'ordre' && !canReorder) ? 'echeance' : acSortCol, acSortDir));
 
   if (acMode === 'projets') {
     renderActionsByProjet(data);
@@ -7498,6 +7506,7 @@ function renderActions() {
 
   cont.innerHTML = `<div class="table-inner"><table class="ac-table">
     <thead><tr>
+      ${canReorder ? `<th style="width:28px;text-align:center;cursor:pointer" title="Trier selon l'ordre manuel (glisser-déposer une ligne pour le modifier)" onclick="sortActions('ordre')">↕${sortArrow('ordre')}</th>` : ''}
       <th onclick="sortActions('projet')">Sous-projet${sortArrow('projet')}</th>
       <th onclick="sortActions('action')">Action${sortArrow('action')}</th>
       <th onclick="sortActions('qui')">Responsable${sortArrow('qui')}</th>
@@ -7518,7 +7527,14 @@ function renderActions() {
       const echeanceHtml = a.echeance ? fmtDateShort(a.echeance) : '<span style="color:var(--text-muted)">—</span>';
       const enRetard = a.echeance && a.etat !== 'Réalisé' && (a.echeance * 86400 * 1000) < Date.now();
       const echeanceStyle = enRetard ? 'color:#DC2626;font-weight:500' : '';
-      return `<tr>
+      const dragAttrs = canReorder
+        ? ` draggable="true" ondragstart="acDragStart(event,${a.id})" ondragover="acDragOver(event,${a.id})" ondragleave="acDragLeave(event)" ondrop="acDrop(event,${a.id})" ondragend="acDragEnd(event)"`
+        : '';
+      const dragCell = canReorder
+        ? `<td style="text-align:center;padding-left:6px;padding-right:0"><svg class="ac-drag-handle" width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><circle cx="9" cy="6" r="1.5"/><circle cx="15" cy="6" r="1.5"/><circle cx="9" cy="12" r="1.5"/><circle cx="15" cy="12" r="1.5"/><circle cx="9" cy="18" r="1.5"/><circle cx="15" cy="18" r="1.5"/></svg></td>`
+        : '';
+      return `<tr${dragAttrs}>
+        ${dragCell}
         <td><span class="ac-projet-badge" title="${esc(pLabel)}">${esc(pShort)}</span></td>
         <td>
           <div style="font-weight:500;color:var(--text-primary)">${esc(a.action)}</div>
@@ -7540,6 +7556,86 @@ function renderActions() {
       </tr>`;
     }).join('')}</tbody>
   </table></div>`;
+}
+
+// ── Comparateur partagé (affichage + calcul de l'ordre au drop) ──
+function acSortFn(col, dir) {
+  return (a, b) => {
+    if (col === 'ordre') {
+      return (((a.ordre || 9999) - (b.ordre || 9999)) * dir) || (a.id - b.id);
+    }
+    let va = a[col] ?? '', vb = b[col] ?? '';
+    if (typeof va === 'string') va = va.toLowerCase();
+    if (typeof vb === 'string') vb = vb.toLowerCase();
+    return va < vb ? -dir : va > vb ? dir : 0;
+  };
+}
+
+// ── Glisser-déposer des tâches (vue Suivi des tâches filtrée sur un sous-projet) ──
+let acDragId = null;
+
+function acDragStart(e, id) {
+  acDragId = id;
+  e.dataTransfer.effectAllowed = 'move';
+  try { e.dataTransfer.setData('text/plain', String(id)); } catch(_) {}
+  e.currentTarget.classList.add('ac-dragging');
+}
+
+function acDragOver(e, id) {
+  if (acDragId === null || id === acDragId) return;
+  e.preventDefault();
+  e.dataTransfer.dropEffect = 'move';
+  const row = e.currentTarget;
+  const rect = row.getBoundingClientRect();
+  const before = (e.clientY - rect.top) < rect.height / 2;
+  row.classList.toggle('ac-drop-before', before);
+  row.classList.toggle('ac-drop-after', !before);
+}
+
+function acDragLeave(e) {
+  e.currentTarget.classList.remove('ac-drop-before', 'ac-drop-after');
+}
+
+function acDragEnd(e) {
+  e.currentTarget.classList.remove('ac-dragging');
+  document.querySelectorAll('.ac-drop-before,.ac-drop-after').forEach(el => el.classList.remove('ac-drop-before', 'ac-drop-after'));
+}
+
+async function acDrop(e, targetId) {
+  e.preventDefault();
+  const row    = e.currentTarget;
+  const before = row.classList.contains('ac-drop-before');
+  row.classList.remove('ac-drop-before', 'ac-drop-after');
+  const dragId = acDragId;
+  acDragId = null;
+  const fProj = document.getElementById('actionFilterProjet')?.value || '';
+  if (dragId === null || dragId === targetId || !fProj) return;
+
+  // Base = toutes les tâches du sous-projet, dans l'ordre actuellement affiché
+  const sortCol = acSortCol;
+  const list = allActions
+    .filter(a => String(a.projet) === fProj)
+    .sort(acSortFn(sortCol, acSortDir));
+  const from = list.findIndex(a => a.id === dragId);
+  if (from === -1) return;
+  const [moved] = list.splice(from, 1);
+  let to = list.findIndex(a => a.id === targetId);
+  if (to === -1) return;
+  if (!before) to += 1;
+  list.splice(to, 0, moved);
+
+  const actions = [];
+  if (!acHasOrdre) actions.push(['AddColumn', 'Taches', 'ordre', { type: 'Int' }]);
+  list.forEach((a, i) => actions.push(['UpdateRecord', 'Taches', a.id, { ordre: (i + 1) * 10 }]));
+  try {
+    await grist.docApi.applyUserActions(actions);
+    acHasOrdre = true;
+    list.forEach((a, i) => { a.ordre = (i + 1) * 10; });
+    acSortCol = 'ordre';
+    acSortDir = 1;
+    showToast('Ordre mis à jour');
+    renderActions();
+  } catch(err) { showToast(err.message, 'error'); }
 }
 
 function openActionModal(id = null, preEtat = null, preProjetId = null) {
