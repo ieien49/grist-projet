@@ -8544,7 +8544,7 @@ let gpSelectedPhaseId = null;
 function renderGpPhaseTags(phases, selId) {
   const host = document.getElementById('gpPhaseTags');
   if (!host) return;
-  host.innerHTML = phases.map(p => {
+  host.innerHTML = `<button type="button" class="vz-tag${selId === 'all' ? ' active' : ''}" onclick="gpSetPhase('all')">Toutes les phases</button>` + phases.map(p => {
     const hex = projetHex(p) || '#1A1A1A';
     const active = p.id === selId;
     const label = p.code || p.nom || 'Sans nom';
@@ -8620,9 +8620,9 @@ function renderGanttProjet() {
   });
 
   // Phase affichée : phase 1 par défaut, puis celle choisie par les tags
-  if (!gpSelectedPhaseId || !lvl1.some(p => p.id === gpSelectedPhaseId)) gpSelectedPhaseId = lvl1[0] ? lvl1[0].id : null;
+  if (!gpSelectedPhaseId || gpSelectedPhaseId !== 'all' && !lvl1.some(p => p.id === gpSelectedPhaseId)) gpSelectedPhaseId = lvl1[0] ? lvl1[0].id : null;
   renderGpPhaseTags(lvl1, gpSelectedPhaseId);
-  if (gpSelectedPhaseId != null) {
+  if (gpSelectedPhaseId != null && gpSelectedPhaseId !== 'all') {
     const keepPhase = new Set();
     const collectPhase = id => { keepPhase.add(id); subs.filter(c => c.ref === id).forEach(c => collectPhase(c.id)); };
     collectPhase(gpSelectedPhaseId);
@@ -9000,7 +9000,7 @@ function exportGanttPdf() {
       .page-header { display: flex; align-items: baseline; justify-content: space-between; border-bottom: 1.5px solid #111; padding-bottom: 6px; margin-bottom: 12px; }
       .page-header h2 { font-size: 13px; font-weight: 700; margin: 0; color: #111; }
       .page-header span { font-size: 10px; color: #999; }
-      svg { width: 100%; height: auto; display: block; }
+      svg { width: 100%; height: auto !important; min-height: 0 !important; max-height: 255mm; display: block; }
     </style>
   </head><body>
     <div class="page-header">
