@@ -9025,15 +9025,22 @@ function exportGanttPdf() {
   const svgStr = serializer.serializeToString(svg);
   const title = masterProjet?.nom || 'Gantt';
   const today = new Date().toLocaleDateString('fr-FR', { day: '2-digit', month: 'long', year: 'numeric' });
+  // Orientation automatique : on garde celle qui imprime le Gantt le plus grand (A3, en mm)
+  const vw = svg.viewBox.baseVal.width, vh = svg.viewBox.baseVal.height;
+  const echelle = (l, h) => Math.min(l / vw, h / vh);
+  const kPaysage  = echelle(400, 255);
+  const kPortrait = echelle(277, 375);
+  const orientation = kPortrait > kPaysage ? 'portrait' : 'landscape';
+  const k = Math.max(kPortrait, kPaysage);
   const html = `<!DOCTYPE html><html lang="fr"><head><meta charset="UTF-8">
     <style>
-      @page { size: A3 landscape; margin: 12mm 10mm; }
+      @page { size: A3 ${orientation}; margin: 12mm 10mm; }
       * { box-sizing: border-box; }
       body { margin: 0; font-family: system-ui, sans-serif; background: white; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
       .page-header { display: flex; align-items: baseline; justify-content: space-between; border-bottom: 1.5px solid #111; padding-bottom: 6px; margin-bottom: 12px; }
       .page-header h2 { font-size: 13px; font-weight: 700; margin: 0; color: #111; }
       .page-header span { font-size: 10px; color: #999; }
-      svg { width: 100%; height: auto !important; min-height: 0 !important; max-height: 255mm; display: block; }
+      svg { width: ${(vw * k).toFixed(1)}mm !important; height: ${(vh * k).toFixed(1)}mm !important; min-height: 0 !important; display: block; margin: 0 auto; }
     </style>
   </head><body>
     <div class="page-header">
