@@ -2493,6 +2493,7 @@ async function fetchActeurs() {
 }
 
 (async () => {
+  await pcfgInstallTables(); // crée les tables manquantes et masque leurs pages
   await fetchActeurs();
   await fetchRefData();
   await fetchProjets();
@@ -2734,10 +2735,25 @@ async function pcfgInstallTables() {
   }
   try {
     await grist.docApi.applyUserActions(actions);
+    await pcfgHideTablePages(missing.map(t => t.id));
     pcfgSetTablesStatus(`✓ Table${missing.length>1?'s':''} créée${missing.length>1?'s':''} : ${missing.map(t=>t.label||t.id).join(', ')}.<br>Recharge le widget pour peupler l'application.`);
   } catch (e) {
     pcfgSetTablesStatus('Erreur lors de la création : ' + e.message + '<br>Aucune table déjà existante n\'a été modifiée.');
   }
+}
+
+// Supprime la page créée automatiquement avec chaque table (les données restent).
+async function pcfgHideTablePages(tableIds) {
+  try {
+    const t = await grist.docApi.fetchTable('_grist_Tables');
+    const actions = [];
+    t.tableId.forEach((tableId, i) => {
+      if (tableIds.includes(tableId) && t.primaryViewId[i]) {
+        actions.push(['RemoveRecord', '_grist_Views', t.primaryViewId[i]]);
+      }
+    });
+    if (actions.length) await grist.docApi.applyUserActions(actions);
+  } catch (e) { console.error('pcfgHideTablePages error', e); }
 }
 
 async function pcfgEnableMultiPilote() {
