@@ -1352,6 +1352,15 @@ tr:hover .cr-del-btn { opacity: 1; }
                                     <span class="gp-sep" aria-hidden="true"></span>
             <span class="gp-group-label">Suivi</span>
             <div class="vz-tag-filter" id="gpEtatTags" role="group" aria-label="Filtrer par suivi"></div>
+                        <div class="vz-pilote-wrap" title="Période affichée">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+              <select class="filter-select" id="gpPeriode" onchange="renderGanttProjet()">
+                <option value="">Toute la période</option>
+                <option value="3">3 prochains mois</option>
+                <option value="6">6 prochains mois</option>
+                <option value="12">12 prochains mois</option>
+              </select>
+            </div>
                         <div class="vz-pilote-wrap" title="Pilote">
               <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1"/></svg>
               <select class="filter-select" id="gpFilterPilote" onchange="renderGanttProjet()">
@@ -8707,6 +8716,21 @@ if (fEtat === 'alancer')  rows = rows.filter(r => projetStatut(r) === 'alancer')
   if (fThemeGantt) rows = rows.filter(r => parseThemes(r.theme).includes(fThemeGantt));
   if (fInstanceGantt) rows = rows.filter(r => String(r.instance) === fInstanceGantt);
 
+  // Période affichée : à partir du 1er du mois en cours, sur N mois (liste déroulante « gpPeriode »)
+  const nbMoisPeriode = parseInt(document.getElementById('gpPeriode')?.value || '', 10) || 0;
+  let fenetre = null;
+  if (nbMoisPeriode > 0) {
+    const d0 = new Date(); d0.setDate(1); d0.setHours(0, 0, 0, 0);
+    const d1 = new Date(d0); d1.setMonth(d1.getMonth() + nbMoisPeriode);
+    fenetre = { start: d0.getTime(), end: d1.getTime() };
+    rows = rows.filter(r => {
+      const sM = r.debut > 0 ? r.debut * 86400000 : null;
+      const eM = r.finreelle > 0 ? r.finreelle * 86400000 : (r.fin > 0 ? r.fin * 86400000 : null);
+      if (!sM && !eM) return true; // sans dates : conservé (affiché « dates manquantes »)
+      return (eM ?? sM) >= fenetre.start && (sM ?? eM) < fenetre.end;
+    });
+  }
+
   if (!rows.length) {
     cont.innerHTML = `<div style="padding:48px;text-align:center;color:var(--text-muted);font-size:13px">Aucun sous-projet pour ces filtres.</div>`;
     return;
@@ -8728,8 +8752,9 @@ if (fEtat === 'alancer')  rows = rows.filter(r => projetStatut(r) === 'alancer')
 
   const minMs = Math.min(...datesMs);
   const maxMs = Math.max(...datesMs);
-  const dStart = new Date(minMs); dStart.setDate(1); dStart.setHours(0,0,0,0); dStart.setMonth(dStart.getMonth()-1);
-  const dEnd   = new Date(maxMs); dEnd.setDate(1);   dEnd.setHours(0,0,0,0);   dEnd.setMonth(dEnd.getMonth()+2);
+  let dStart = new Date(minMs); dStart.setDate(1); dStart.setHours(0,0,0,0); dStart.setMonth(dStart.getMonth()-1);
+  let dEnd   = new Date(maxMs); dEnd.setDate(1);   dEnd.setHours(0,0,0,0);   dEnd.setMonth(dEnd.getMonth()+2);
+  if (fenetre) { dStart = new Date(fenetre.start); dEnd = new Date(fenetre.end); }
   const spanMs = dEnd.getTime() - dStart.getTime();
 
   const pct  = ms => Math.max(0, Math.min(100, (ms - dStart.getTime()) / spanMs * 100));
@@ -8773,7 +8798,7 @@ while (cur2.getTime() < dEnd.getTime()) {
       curY += H_SUB;
       if (showTasks) {
         const tasks = allActions
-          .filter(a => a.projet === p.id && a.echeance > 0)
+          .filter(a => a.projet === p.id && a.echeance > 0 && (!fenetre || (a.echeance * 86400000 >= fenetre.start && a.echeance * 86400000 < fenetre.end)))
           .sort((a, b) => a.echeance - b.echeance);
         tasks.forEach(t => {
           layout.push({ type: 'task', p, t, y: curY, h: H_TASK });
