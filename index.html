@@ -8771,9 +8771,9 @@ while (cur2.getTime() < dEnd.getTime()) {
     return items;
   };
   const pastilles = p => pastillesActeurs(projetPilotes(p));
-  const dessinePastilles = (items, x, y) => items.map((it, i) => {
+  const dessinePastilles = (items, x, y, ring = false) => items.map((it, i) => {
     const cx = x + rPil + i * (2 * rPil + 2);
-    return `<g><title>${esc(it.titre)}</title><circle cx="${cx.toFixed(1)}" cy="${y.toFixed(1)}" r="${rPil}" fill="${it.couleur}"/><text x="${cx.toFixed(1)}" y="${y.toFixed(1)}" text-anchor="middle" dominant-baseline="central" font-size="${(5.8 * ganttScale).toFixed(1)}" font-weight="600" fill="#ffffff" font-family="system-ui,sans-serif">${esc(it.txt)}</text></g>`;
+    return `<g><title>${esc(it.titre)}</title><circle cx="${cx.toFixed(1)}" cy="${y.toFixed(1)}" r="${rPil}" fill="${it.couleur}"${ring ? ' stroke="#fff" stroke-width="1"' : ''}/><text x="${cx.toFixed(1)}" y="${y.toFixed(1)}" text-anchor="middle" dominant-baseline="central" font-size="${(5.8 * ganttScale).toFixed(1)}" font-weight="600" fill="#ffffff" font-family="system-ui,sans-serif">${esc(it.txt)}</text></g>`;
   }).join('');
 
   layout.forEach(l => {
@@ -8807,28 +8807,44 @@ while (cur2.getTime() < dEnd.getTime()) {
         const instIconPhase = instHexPhase
           ? `<svg x="${(x1 + 8).toFixed(1)}" y="${(by + BAR_H / 2 - iconSizePhase / 2).toFixed(1)}" width="${iconSizePhase}" height="${iconSizePhase}" viewBox="0 0 24 24" fill="${instHexPhase}"><title>${esc(instTitlePhase.sigle||instTitlePhase.nom)}</title><path d="M12 10C14.2091 10 16 8.20914 16 6 16 3.79086 14.2091 2 12 2 9.79086 2 8 3.79086 8 6 8 8.20914 9.79086 10 12 10ZM5.5 13C6.88071 13 8 11.8807 8 10.5 8 9.11929 6.88071 8 5.5 8 4.11929 8 3 9.11929 3 10.5 3 11.8807 4.11929 13 5.5 13ZM21 10.5C21 11.8807 19.8807 13 18.5 13 17.1193 13 16 11.8807 16 10.5 16 9.11929 17.1193 8 18.5 8 19.8807 8 21 9.11929 21 10.5ZM12 11C14.7614 11 17 13.2386 17 16V22H7V16C7 13.2386 9.23858 11 12 11ZM5 15.9999C5 15.307 5.10067 14.6376 5.28818 14.0056L5.11864 14.0204C3.36503 14.2104 2 15.6958 2 17.4999V21.9999H5V15.9999ZM22 21.9999V17.4999C22 15.6378 20.5459 14.1153 18.7118 14.0056 18.8993 14.6376 19 15.307 19 15.9999V21.9999H22Z"/></svg>`
           : '';
+        // Dans la barre : code, pastilles, puis nom (blanc, plus petit, tronqué) ; le reste passe hors barre
+        const nomP = p.code ? (p.nom || '') : '';
+        const cyP = by + BAR_H / 2;
+        const xApresCode = x1 + 10 + dotOffsetPhase + largeurTexte(labelUp.toUpperCase(), fsPhase) * 1.08 + 8;
+        const placeBarre = x1 + bw - 8 - xApresCode;
+        const pilDansBarre = pil.length > 0 && placeBarre >= pilW;
+        const xNomBarre = xApresCode + (pilDansBarre ? pilW + 5 : 0);
+        const nomDansBarre = nomP && (pil.length === 0 || pilDansBarre)
+          ? tronqueLargeur(nomP, fsNom, x1 + bw - 8 - xNomBarre) : '';
+        let insidePhase = '';
+        if (pilDansBarre) insidePhase += dessinePastilles(pil, xApresCode, cyP, true);
+        if (nomDansBarre) insidePhase += `<text x="${xNomBarre.toFixed(1)}" y="${cyP.toFixed(1)}" dominant-baseline="central" font-size="${fsNom}" fill="#fff" opacity="0.92" font-family="system-ui,sans-serif">${esc(nomDansBarre)}</text>`;
         {
-          const nomP = p.code ? (p.nom || '') : '';
-          const cyP = by + BAR_H / 2;
-          const xD = x1 + bw + 5;
-          const aDroite = xD + pilW + (nomP ? 50 : 0) <= TOTAL_W;
-          if (aDroite) {
-            if (pil.length) svgBody += dessinePastilles(pil, xD, cyP);
-            const xN = xD + (pil.length ? pilW + 4 : 0);
-            const tN = tronqueLargeur(nomP, fsNom, TOTAL_W - xN - 8);
-            if (tN) svgBody += `<text x="${xN.toFixed(1)}" y="${cyP.toFixed(1)}" dominant-baseline="central" font-size="${fsNom}" fill="#777" font-family="system-ui,sans-serif">${esc(tN)}</text>`;
-          } else {
-            const xP = x1 - 3 - pilW;
-            if (pil.length) svgBody += dessinePastilles(pil, xP, cyP);
-            const xFin = xP - (pil.length ? 4 : 0);
-            const tN = tronqueLargeur(nomP, fsNom, xFin - CHART_PAD_L);
-            if (tN) svgBody += `<text x="${xFin.toFixed(1)}" y="${cyP.toFixed(1)}" text-anchor="end" dominant-baseline="central" font-size="${fsNom}" fill="#777" font-family="system-ui,sans-serif">${esc(tN)}</text>`;
+          const pilHors = pil.length > 0 && !pilDansBarre;
+          const nomHors = nomP && !nomDansBarre ? nomP : '';
+          if (pilHors || nomHors) {
+            const wHors = pilHors ? pilW : 0;
+            const xD = x1 + bw + 5;
+            const aDroite = xD + wHors + (nomHors ? 50 : 0) <= TOTAL_W;
+            if (aDroite) {
+              if (pilHors) svgBody += dessinePastilles(pil, xD, cyP);
+              const xN = xD + (pilHors ? pilW + 4 : 0);
+              const tN = tronqueLargeur(nomHors, fsNom, TOTAL_W - xN - 8);
+              if (tN) svgBody += `<text x="${xN.toFixed(1)}" y="${cyP.toFixed(1)}" dominant-baseline="central" font-size="${fsNom}" fill="#777" font-family="system-ui,sans-serif">${esc(tN)}</text>`;
+            } else {
+              const xP = x1 - 3 - wHors;
+              if (pilHors) svgBody += dessinePastilles(pil, xP, cyP);
+              const xFin = xP - (pilHors ? 4 : 0);
+              const tN = tronqueLargeur(nomHors, fsNom, xFin - CHART_PAD_L);
+              if (tN) svgBody += `<text x="${xFin.toFixed(1)}" y="${cyP.toFixed(1)}" text-anchor="end" dominant-baseline="central" font-size="${fsNom}" fill="#777" font-family="system-ui,sans-serif">${esc(tN)}</text>`;
+            }
           }
         }
         svgBody += `<g style="cursor:pointer" onclick="showGanttInfo(event, ${p.id})">
   <rect x="${x1.toFixed(1)}" y="${by.toFixed(1)}" width="${bw.toFixed(1)}" height="${BAR_H}" rx="${BAR_R}" fill="${barColor}" opacity="${termine ? 0.7 : 0.95}"/>
   ${progPhase}
   ${instIconPhase}
+  ${insidePhase}
   <text x="${(x1 + 10 + dotOffsetPhase).toFixed(1)}" y="${(by + BAR_H / 2).toFixed(1)}" dominant-baseline="central" font-size="${fsPhase}" font-weight="700" fill="#fff" font-family="system-ui,sans-serif" letter-spacing="0.02em">${esc(labelUp.toUpperCase())}</text>
 </g>`;
       } else {
