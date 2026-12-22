@@ -8727,6 +8727,8 @@ if (fEtat === 'alancer')  rows = rows.filter(r => projetStatut(r) === 'alancer')
       const sM = r.debut > 0 ? r.debut * 86400000 : null;
       const eM = r.finreelle > 0 ? r.finreelle * 86400000 : (r.fin > 0 ? r.fin * 86400000 : null);
       if (!sM && !eM) return true; // sans dates : conservé (affiché « dates manquantes »)
+      // Projet non terminé dont l'échéance est dépassée : on le garde (collé au bord gauche)
+      if (projetStatut(r) !== 'realise' && (eM ?? sM) < fenetre.start) return true;
       return (eM ?? sM) >= fenetre.start && (sM ?? eM) < fenetre.end;
     });
   }
@@ -8798,7 +8800,7 @@ while (cur2.getTime() < dEnd.getTime()) {
       curY += H_SUB;
       if (showTasks) {
         const tasks = allActions
-          .filter(a => a.projet === p.id && a.echeance > 0 && (!fenetre || (a.echeance * 86400000 >= fenetre.start && a.echeance * 86400000 < fenetre.end)))
+          .filter(a => a.projet === p.id && a.echeance > 0 && (!fenetre || (a.echeance * 86400000 >= fenetre.start && a.echeance * 86400000 < fenetre.end) || (a.etat !== 'Réalisé' && a.echeance * 86400000 < fenetre.start)))
           .sort((a, b) => a.echeance - b.echeance);
         tasks.forEach(t => {
           layout.push({ type: 'task', p, t, y: curY, h: H_TASK });
