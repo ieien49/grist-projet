@@ -8854,15 +8854,17 @@ while (cur2.getTime() < dEnd.getTime()) {
       const tLabel = t.action || '(tâche sans nom)';
       const charW = 4.7 * ganttScale;
       const availLeft = tx - CHART_PAD_L - 12;
+      const availRight = TOTAL_W - tx - 12;
       let tAnchor, tX, maxChars;
-      if (availLeft > 40) {
+      if (availRight > 40 || availLeft <= 40) {
+        // Nom à droite du losange (par défaut), à gauche seulement si le bord droit est trop proche
+        tAnchor = 'start';
+        tX = tx + 10;
+        maxChars = Math.max(6, Math.floor(availRight / charW));
+      } else {
         tAnchor = 'end';
         tX = tx - 10;
         maxChars = Math.max(6, Math.floor(availLeft / charW));
-      } else {
-        tAnchor = 'start';
-        tX = tx + 10;
-        maxChars = Math.max(6, Math.floor((TOTAL_W - tx - 12) / charW));
       }
       const tLabelTrunc = tLabel.length > maxChars ? tLabel.slice(0, maxChars - 1) + '…' : tLabel;
       svgBody += `<g style="cursor:pointer" onclick="showGanttTaskInfo(event, ${t.id})" opacity="${done ? 0.55 : 1}">
