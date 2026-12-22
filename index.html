@@ -9194,6 +9194,7 @@ function exportGanttPdf() {
     .replace(/ onclick="showGanttInfo\(event, (\d+)\)"/g, ' data-pid="$1"')
     .replace(/ onclick="[^"]*"/g, '');
   const title = masterProjet?.nom || 'Gantt';
+  const couleurTitre = (masterProjet && projetHex(masterProjet)) || '#111111';
   const today = new Date().toLocaleDateString('fr-FR', { day: '2-digit', month: 'long', year: 'numeric' });
   // Orientation automatique : on garde celle qui imprime le Gantt le plus grand (A3, en mm)
   const vw = svg.viewBox.baseVal.width, vh = svg.viewBox.baseVal.height;
@@ -9207,8 +9208,8 @@ function exportGanttPdf() {
       @page { size: A3 ${orientation}; margin: 12mm 10mm; }
       * { box-sizing: border-box; }
       body { margin: 0; font-family: system-ui, sans-serif; background: white; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-      .page-header { display: flex; align-items: baseline; justify-content: space-between; border-bottom: 1.5px solid #111; padding-bottom: 6px; margin-bottom: 12px; }
-      .page-header h2 { font-size: 13px; font-weight: 700; margin: 0; color: #111; }
+      .page-header { display: flex; align-items: baseline; justify-content: space-between; border-bottom: 2px solid ${couleurTitre}; padding-bottom: 6px; margin-bottom: 12px; }
+      .page-header h2 { font-size: 24px; font-weight: 700; margin: 0; color: ${couleurTitre}; }
       .page-header span { font-size: 10px; color: #999; }
       svg { width: ${(vw * k).toFixed(1)}mm !important; height: ${(vh * k).toFixed(1)}mm !important; min-height: 0 !important; max-width: none !important; aspect-ratio: auto !important; display: block; margin: 0 auto; }
     </style>
