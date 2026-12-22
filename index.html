@@ -1976,8 +1976,9 @@ tr:hover .cr-del-btn { opacity: 1; }
         <div class="form-group">
           <label class="field-label">Couleur</label>
           <div style="display:flex;align-items:center;gap:8px">
-            <input type="color" id="a_couleur" value="#6B7280" style="width:36px;height:28px;padding:0;border:1px solid var(--border-strong);border-radius:4px;background:none;cursor:pointer" oninput="document.getElementById('a_couleurDefaut').checked=false">
-            <label style="font-size:12px;display:inline-flex;align-items:center;gap:5px;cursor:pointer"><input type="checkbox" id="a_couleurDefaut" checked onchange="if(this.checked)document.getElementById('a_couleur').value=acteurCouleur({role:document.getElementById('a_role').value})"> Couleur du rôle</label>
+            <input type="color" id="a_couleur" value="#6B7280" style="width:36px;height:28px;padding:0;border:1px solid var(--border-strong);border-radius:4px;background:none;cursor:pointer" oninput="acteurCouleurDepuisPicker()">
+            <input type="text" id="a_couleurHex" class="form-control" placeholder="#RRGGBB" maxlength="7" spellcheck="false" style="width:92px;font-family:monospace" oninput="acteurCouleurDepuisHex()">
+            <label style="font-size:12px;display:inline-flex;align-items:center;gap:5px;cursor:pointer"><input type="checkbox" id="a_couleurDefaut" checked onchange="acteurCouleurDefaut()"> Couleur du rôle</label>
           </div>
         </div>
         <div class="form-group">
@@ -2488,6 +2489,30 @@ function acteurCouleur(a) {
   const c = String(a?.couleur || '').trim();
   if (/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(c)) return c;
   return (roleColors[a?.role] || { avatar: '#6B7280' }).avatar;
+}
+// Normalise un code hexadécimal saisi (#abc, abc, #AABBCC…) en #aabbcc ; '' si invalide
+function acteurHexNormalise(v) {
+  let h = String(v || '').trim().replace(/^#/, '');
+  if (/^[0-9a-f]{3}$/i.test(h)) h = h.split('').map(c => c + c).join('');
+  return /^[0-9a-f]{6}$/i.test(h) ? '#' + h.toLowerCase() : '';
+}
+function acteurCouleurDepuisPicker() {
+  document.getElementById('a_couleurHex').value = document.getElementById('a_couleur').value.toUpperCase();
+  document.getElementById('a_couleurDefaut').checked = false;
+}
+function acteurCouleurDepuisHex() {
+  const hex = acteurHexNormalise(document.getElementById('a_couleurHex').value);
+  const champ = document.getElementById('a_couleurHex');
+  champ.style.borderColor = (champ.value.trim() && !hex) ? '#DC2626' : '';
+  if (hex) document.getElementById('a_couleur').value = hex;
+  document.getElementById('a_couleurDefaut').checked = false;
+}
+function acteurCouleurDefaut() {
+  if (!document.getElementById('a_couleurDefaut').checked) return;
+  const c = acteurCouleur({ role: document.getElementById('a_role').value });
+  document.getElementById('a_couleur').value = c;
+  document.getElementById('a_couleurHex').value = c.toUpperCase();
+  document.getElementById('a_couleurHex').style.borderColor = '';
 }
 async function fetchActeurs() {
   try {
@@ -6943,7 +6968,10 @@ function openActeurModal(actor = null) {
   {
     const propre = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(String(actor?.couleur || '').trim());
     document.getElementById('a_couleurDefaut').checked = !propre;
-    document.getElementById('a_couleur').value = propre ? actor.couleur.trim() : acteurCouleur({ role: actor?.role || '' });
+    const c0 = propre ? actor.couleur.trim() : acteurCouleur({ role: actor?.role || '' });
+    document.getElementById('a_couleur').value = acteurHexNormalise(c0) || '#6b7280';
+    document.getElementById('a_couleurHex').value = (acteurHexNormalise(c0) || '#6b7280').toUpperCase();
+    document.getElementById('a_couleurHex').style.borderColor = '';
   }
   document.getElementById('acteurModalOverlay').classList.add('open');
   setTimeout(() => document.getElementById('a_nom').focus(), 80);
@@ -6967,7 +6995,11 @@ async function saveActeur() {
     instance:  selectedInstances.length ? ['L', ...selectedInstances.map(Number)] : null,
     externe:   document.getElementById('a_externe').checked,
   };
-  const couleurChoisie = document.getElementById('a_couleurDefaut').checked ? '' : document.getElementById('a_couleur').value;
+  let couleurChoisie = '';
+  if (!document.getElementById('a_couleurDefaut').checked) {
+    couleurChoisie = acteurHexNormalise(document.getElementById('a_couleurHex').value);
+    if (!couleurChoisie) { showToast('Code couleur invalide (ex. #1A7A4F)', 'error'); return; }
+  }
   try {
     if (couleurChoisie && !acteursHasCouleur) {
       // première couleur personnalisée : on crée la colonne Acteurs.couleur
