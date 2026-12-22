@@ -745,7 +745,7 @@ tr:hover .cr-del-btn { opacity: 1; }
   max-width: 340px; line-height: 1.5;
   opacity: 0; transition: opacity 0.1s;
 }
-.gantt-tooltip.show { opacity: 1; }
+.gantt-tooltip.show { opacity: 1; pointer-events: auto; }
 
 /* Barre Gantt */
 .gantt-bar { cursor: pointer; transition: opacity 0.1s; }
@@ -8495,7 +8495,7 @@ function showGanttInfo(evt, id) {
 
   tip.innerHTML = `<strong style="display:block;margin-bottom:4px">${esc(label)}</strong>
     <span style="font-size:11px;color:var(--text-muted)">${piloteNoms ? esc(piloteNoms) : 'Pilote non défini'}</span><br>
-    <span style="font-size:11px;color:var(--text-muted)">${d1 || '—'} → ${d2 || '—'}${closedTag}</span>`;
+    <span style="font-size:11px;color:var(--text-muted)">${d1 || '—'} → ${d2 || '—'}${closedTag}</span><br><button type="button" onclick="ouvrirProjetDepuisPdf(${p.id})" style="margin-top:6px;padding:2px 10px;font-size:11px;border:1px solid var(--border-strong);border-radius:var(--radius);background:var(--bg);color:var(--text-primary);cursor:pointer">Modifier</button>`;
   tip.style.left = (evt.clientX + 12) + 'px';
   tip.style.top  = (evt.clientY - 8)  + 'px';
   tip.classList.add('show');
@@ -8516,7 +8516,7 @@ function showGanttTaskInfo(evt, id) {
     <span style="font-size:11px;color:var(--text-muted)">${qui ? esc(qui) : 'Responsable non défini'}</span><br>
     <span style="font-size:11px;color:var(--text-muted)">Échéance : ${echeanceStr || '—'}</span><br>
     <span style="font-size:11px;font-weight:600;color:${done ? '#1A7A4F' : '#DC2626'}">${esc(t.etat || 'En cours')}</span>
-    ${t.description ? `<br><span style="font-size:11px;color:var(--text-muted)">${esc(t.description)}</span>` : ''}`;
+    ${t.description ? `<br><span style="font-size:11px;color:var(--text-muted)">${esc(t.description)}</span>` : ''}<br><button type="button" onclick="openActionModal(${t.id})" style="margin-top:6px;padding:2px 10px;font-size:11px;border:1px solid var(--border-strong);border-radius:var(--radius);background:var(--bg);color:var(--text-primary);cursor:pointer">Modifier</button>`;
   tip.style.left = (evt.clientX + 12) + 'px';
   tip.style.top  = (evt.clientY - 8)  + 'px';
   tip.classList.add('show');
