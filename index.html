@@ -8477,6 +8477,8 @@ function populateGanttProjetFilters() {
 
 // ── Zoom du Gantt ──
 const ganttScale = 1;
+// Taille d'affichage à l'écran du Gantt (1 = taille native ; < 1 = texte plus petit). N'affecte pas les exports PDF/PNG.
+const GANTT_ZOOM_ECRAN = 1.05;
   
 function showGanttInfo(evt, id) {
   evt.stopPropagation();
@@ -8945,7 +8947,7 @@ while (cur2.getTime() < dEnd.getTime()) {
   cont._ganttLayout = layout;
   cont._ganttDims = { HEADER_H, TOTAL_W };
 
-  cont.innerHTML = `${kpiHtml}<svg id="ganttProjetSvg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${TOTAL_W} ${totalH}" width="100%" style="display:block;height:auto;min-height:${totalH}px;cursor:default">
+  cont.innerHTML = `${kpiHtml}<svg id="ganttProjetSvg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${TOTAL_W} ${totalH}" width="100%" style="display:block;width:100%;max-width:${Math.round(TOTAL_W * GANTT_ZOOM_ECRAN)}px;height:auto;aspect-ratio:${TOTAL_W} / ${totalH};cursor:default">
     ${defs}
     ${svgBody}
     ${svgArrows}
@@ -8996,6 +8998,7 @@ function exportGanttPng() {
   const clone = svg.cloneNode(true);
   clone.setAttribute('width', vb.width);
   clone.setAttribute('height', vb.height);
+  clone.removeAttribute('style'); // le style d'affichage écran ne doit pas influencer l'image
   const serializer = new XMLSerializer();
   const svgStr = serializer.serializeToString(clone);
   const svgBlob = new Blob([svgStr], { type: 'image/svg+xml;charset=utf-8' });
@@ -9053,7 +9056,7 @@ function exportGanttPdf() {
       .page-header { display: flex; align-items: baseline; justify-content: space-between; border-bottom: 1.5px solid #111; padding-bottom: 6px; margin-bottom: 12px; }
       .page-header h2 { font-size: 13px; font-weight: 700; margin: 0; color: #111; }
       .page-header span { font-size: 10px; color: #999; }
-      svg { width: ${(vw * k).toFixed(1)}mm !important; height: ${(vh * k).toFixed(1)}mm !important; min-height: 0 !important; display: block; margin: 0 auto; }
+      svg { width: ${(vw * k).toFixed(1)}mm !important; height: ${(vh * k).toFixed(1)}mm !important; min-height: 0 !important; max-width: none !important; aspect-ratio: auto !important; display: block; margin: 0 auto; }
     </style>
   </head><body>
     <div class="page-header">
