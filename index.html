@@ -1364,7 +1364,9 @@ tr:hover .cr-del-btn { opacity: 1; }
             <button class="gantt-toggle-actions on" id="gpShowTasksBtn" onclick="toggleGanttTasks()" title="Masquer les jalons" aria-label="Jalons">
               <svg width="11" height="11" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" fill="currentColor" transform="rotate(45 12 12)"/></svg>
             </button>
-            <button class="btn-add-ghost" onclick="exportGanttPng()" style="margin-left:auto">
+            <button class="btn-add-ghost" onclick="ganttZoom(-1)" title="Réduire l'affichage" aria-label="Réduire" style="margin-left:auto">−</button>
+            <button class="btn-add-ghost" onclick="ganttZoom(1)" title="Agrandir l'affichage" aria-label="Agrandir">+</button>
+            <button class="btn-add-ghost" onclick="exportGanttPng()">
   <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
   PNG
 </button>
@@ -8478,7 +8480,11 @@ function populateGanttProjetFilters() {
 // ── Zoom du Gantt ──
 const ganttScale = 1;
 // Taille d'affichage à l'écran du Gantt (1 = taille native ; < 1 = texte plus petit). N'affecte pas les exports PDF/PNG.
-const GANTT_ZOOM_ECRAN = 1.25;
+let GANTT_ZOOM_ECRAN = 1.25;
+function ganttZoom(dir) {
+  GANTT_ZOOM_ECRAN = Math.min(2.5, Math.max(0.6, +(GANTT_ZOOM_ECRAN + dir * 0.15).toFixed(2)));
+  renderGanttProjet();
+}
   
 function showGanttInfo(evt, id) {
   evt.stopPropagation();
@@ -8746,15 +8752,19 @@ while (cur2.getTime() < dEnd.getTime()) {
     return ctxMesure.measureText(txt).width;
   };
   const rPil = +(6 * ganttScale).toFixed(1);
-  const pastilles = p => {
-    const noms = projetPilotes(p).map(a => a.nom).filter(Boolean);
-    const items = noms.slice(0, 3).map(n => ({ txt: initiales(n), titre: n }));
-    if (noms.length > 3) items.push({ txt: '+' + (noms.length - 3), titre: noms.slice(3).join(', ') });
+  const pastillesActeurs = acts => {
+    const liste = acts.filter(a => a && a.nom);
+    const items = liste.slice(0, 3).map(a => ({
+      txt: initiales(a.nom), titre: a.nom,
+      couleur: (roleColors[a.role] || { avatar: '#6B7280' }).avatar
+    }));
+    if (liste.length > 3) items.push({ txt: '+' + (liste.length - 3), titre: liste.slice(3).map(a => a.nom).join(', '), couleur: '#9CA3AF' });
     return items;
   };
+  const pastilles = p => pastillesActeurs(projetPilotes(p));
   const dessinePastilles = (items, x, y) => items.map((it, i) => {
     const cx = x + rPil + i * (2 * rPil + 2);
-    return `<g><title>${esc(it.titre)}</title><circle cx="${cx.toFixed(1)}" cy="${y.toFixed(1)}" r="${rPil}" fill="#eef0f3" stroke="#c4c9d1" stroke-width="0.7"/><text x="${cx.toFixed(1)}" y="${y.toFixed(1)}" text-anchor="middle" dominant-baseline="central" font-size="${(5.8 * ganttScale).toFixed(1)}" font-weight="600" fill="#4b5563" font-family="system-ui,sans-serif">${esc(it.txt)}</text></g>`;
+    return `<g><title>${esc(it.titre)}</title><circle cx="${cx.toFixed(1)}" cy="${y.toFixed(1)}" r="${rPil}" fill="${it.couleur}"/><text x="${cx.toFixed(1)}" y="${y.toFixed(1)}" text-anchor="middle" dominant-baseline="central" font-size="${(5.8 * ganttScale).toFixed(1)}" font-weight="600" fill="#ffffff" font-family="system-ui,sans-serif">${esc(it.txt)}</text></g>`;
   }).join('');
 
   layout.forEach(l => {
@@ -8855,6 +8865,8 @@ while (cur2.getTime() < dEnd.getTime()) {
       const dColor = done ? '#999999' : (lateT ? '#DC2626' : barColor);
       const tLabel = t.action || '(tâche sans nom)';
       const charW = 4.7 * ganttScale;
+      const tPil = pastillesActeurs(acQuiActors(t));
+      const tPilW = tPil.length * (2 * rPil + 2);
       const availLeft = tx - CHART_PAD_L - 12;
       const availRight = TOTAL_W - tx - 12;
       let tAnchor, tX, maxChars;
@@ -8862,15 +8874,27 @@ while (cur2.getTime() < dEnd.getTime()) {
         // Nom à droite du losange (par défaut), à gauche seulement si le bord droit est trop proche
         tAnchor = 'start';
         tX = tx + 10;
-        maxChars = Math.max(6, Math.floor(availRight / charW));
+        maxChars = Math.max(6, Math.floor((availRight - (tPil.length ? tPilW + 8 : 0)) / charW));
       } else {
         tAnchor = 'end';
         tX = tx - 10;
         maxChars = Math.max(6, Math.floor(availLeft / charW));
       }
       const tLabelTrunc = tLabel.length > maxChars ? tLabel.slice(0, maxChars - 1) + '…' : tLabel;
+      let tPilSvg = '';
+      if (tPil.length) {
+        let px;
+        if (tAnchor === 'start') {
+          px = tX + largeurTexte(tLabelTrunc, Math.round(8.2 * ganttScale)) + 6;
+          if (px + tPilW > TOTAL_W) px = tx - 8 - tPilW;
+        } else {
+          px = tx + 8;
+        }
+        tPilSvg = dessinePastilles(tPil, px, ty);
+      }
       svgBody += `<g style="cursor:pointer" onclick="showGanttTaskInfo(event, ${t.id})" opacity="${done ? 0.55 : 1}">
   <text x="${tX.toFixed(1)}" y="${ty.toFixed(1)}" dominant-baseline="central" text-anchor="${tAnchor}" font-size="${Math.round(8.2 * ganttScale)}" fill="${done ? '#999' : '#444'}" font-family="system-ui,sans-serif">${esc(tLabelTrunc)}</text>
+  ${tPilSvg}
   <rect x="${(tx - 3).toFixed(1)}" y="${(ty - 3).toFixed(1)}" width="6" height="6" fill="${dColor}" transform="rotate(45 ${tx.toFixed(1)} ${ty.toFixed(1)})"/>
 </g>`;
     }
