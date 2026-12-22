@@ -9020,11 +9020,22 @@ function exportGanttPng() {
   img.src = url;
 }
 
+// Appelé depuis l'onglet d'export PDF : ouvre la fiche d'édition du projet cliqué
+function ouvrirProjetDepuisPdf(id) {
+  const p = allProjets.find(x => x.id === id);
+  if (!p) return;
+  openProjetModal(p, (masterProjet && p.id === masterProjet.id) ? 'definition' : null);
+}
+
 function exportGanttPdf() {
   const svg = document.getElementById('ganttProjetSvg');
   if (!svg) return;
   const serializer = new XMLSerializer();
-  const svgStr = serializer.serializeToString(svg);
+  // Dans l'onglet d'export, les onclick du widget n'existent pas : on les remplace par un data-pid
+  // (clic sur un projet = ouverture de sa fiche dans le widget d'origine)
+  const svgStr = serializer.serializeToString(svg)
+    .replace(/ onclick="showGanttInfo\(event, (\d+)\)"/g, ' data-pid="$1"')
+    .replace(/ onclick="[^"]*"/g, '');
   const title = masterProjet?.nom || 'Gantt';
   const today = new Date().toLocaleDateString('fr-FR', { day: '2-digit', month: 'long', year: 'numeric' });
   // Orientation automatique : on garde celle qui imprime le Gantt le plus grand (A3, en mm)
@@ -9050,6 +9061,17 @@ function exportGanttPdf() {
       <span>Édité le ${today}</span>
     </div>
     ${svgStr}
+    <script>
+      document.addEventListener('click', function (e) {
+        var g = e.target.closest && e.target.closest('[data-pid]');
+        if (!g) return;
+        try {
+          if (!window.opener || window.opener.closed) { alert("Le widget d'origine est fermé : impossible d'ouvrir le projet."); return; }
+          window.opener.ouvrirProjetDepuisPdf(parseInt(g.getAttribute('data-pid'), 10));
+          window.opener.focus();
+        } catch (err) { alert("Impossible d'ouvrir le projet depuis cet onglet."); }
+      });
+    <\/script>
   </body></html>`;
   const win = window.open('', '_blank');
   win.document.write(html);
