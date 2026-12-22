@@ -8751,6 +8751,15 @@ while (cur2.getTime() < dEnd.getTime()) {
     ctxMesure.font = `600 ${taille}px system-ui,sans-serif`;
     return ctxMesure.measureText(txt).width;
   };
+  // Tronque un texte pour qu'il tienne dans maxW (mesure réelle) ; '' si la place manque
+  const tronqueLargeur = (txt, taille, maxW) => {
+    if (!txt || maxW < 24) return '';
+    if (largeurTexte(txt, taille) <= maxW) return txt;
+    let n = txt.length;
+    while (n > 1 && largeurTexte(txt.slice(0, n).trimEnd() + '…', taille) > maxW) n--;
+    return n > 1 ? txt.slice(0, n).trimEnd() + '…' : '';
+  };
+  const fsNom = +(8 * ganttScale).toFixed(1);
   const rPil = +(6 * ganttScale).toFixed(1);
   const pastillesActeurs = acts => {
     const liste = acts.filter(a => a && a.nom);
@@ -8798,9 +8807,23 @@ while (cur2.getTime() < dEnd.getTime()) {
         const instIconPhase = instHexPhase
           ? `<svg x="${(x1 + 8).toFixed(1)}" y="${(by + BAR_H / 2 - iconSizePhase / 2).toFixed(1)}" width="${iconSizePhase}" height="${iconSizePhase}" viewBox="0 0 24 24" fill="${instHexPhase}"><title>${esc(instTitlePhase.sigle||instTitlePhase.nom)}</title><path d="M12 10C14.2091 10 16 8.20914 16 6 16 3.79086 14.2091 2 12 2 9.79086 2 8 3.79086 8 6 8 8.20914 9.79086 10 12 10ZM5.5 13C6.88071 13 8 11.8807 8 10.5 8 9.11929 6.88071 8 5.5 8 4.11929 8 3 9.11929 3 10.5 3 11.8807 4.11929 13 5.5 13ZM21 10.5C21 11.8807 19.8807 13 18.5 13 17.1193 13 16 11.8807 16 10.5 16 9.11929 17.1193 8 18.5 8 19.8807 8 21 9.11929 21 10.5ZM12 11C14.7614 11 17 13.2386 17 16V22H7V16C7 13.2386 9.23858 11 12 11ZM5 15.9999C5 15.307 5.10067 14.6376 5.28818 14.0056L5.11864 14.0204C3.36503 14.2104 2 15.6958 2 17.4999V21.9999H5V15.9999ZM22 21.9999V17.4999C22 15.6378 20.5459 14.1153 18.7118 14.0056 18.8993 14.6376 19 15.307 19 15.9999V21.9999H22Z"/></svg>`
           : '';
-        if (pil.length) {
-          const aDroite = x1 + bw + 5 + pilW <= TOTAL_W;
-          svgBody += dessinePastilles(pil, aDroite ? x1 + bw + 5 : x1 - 3 - pilW, by + BAR_H / 2);
+        {
+          const nomP = p.code ? (p.nom || '') : '';
+          const cyP = by + BAR_H / 2;
+          const xD = x1 + bw + 5;
+          const aDroite = xD + pilW + (nomP ? 50 : 0) <= TOTAL_W;
+          if (aDroite) {
+            if (pil.length) svgBody += dessinePastilles(pil, xD, cyP);
+            const xN = xD + (pil.length ? pilW + 4 : 0);
+            const tN = tronqueLargeur(nomP, fsNom, TOTAL_W - xN - 8);
+            if (tN) svgBody += `<text x="${xN.toFixed(1)}" y="${cyP.toFixed(1)}" dominant-baseline="central" font-size="${fsNom}" fill="#777" font-family="system-ui,sans-serif">${esc(tN)}</text>`;
+          } else {
+            const xP = x1 - 3 - pilW;
+            if (pil.length) svgBody += dessinePastilles(pil, xP, cyP);
+            const xFin = xP - (pil.length ? 4 : 0);
+            const tN = tronqueLargeur(nomP, fsNom, xFin - CHART_PAD_L);
+            if (tN) svgBody += `<text x="${xFin.toFixed(1)}" y="${cyP.toFixed(1)}" text-anchor="end" dominant-baseline="central" font-size="${fsNom}" fill="#777" font-family="system-ui,sans-serif">${esc(tN)}</text>`;
+          }
         }
         svgBody += `<g style="cursor:pointer" onclick="showGanttInfo(event, ${p.id})">
   <rect x="${x1.toFixed(1)}" y="${by.toFixed(1)}" width="${bw.toFixed(1)}" height="${BAR_H}" rx="${BAR_R}" fill="${barColor}" opacity="${termine ? 0.7 : 0.95}"/>
@@ -8833,6 +8856,11 @@ while (cur2.getTime() < dEnd.getTime()) {
         const finLabel = x1 + dotOffsetSub + largeurTexte(labelSub, fsSub);
         const pilSuite = finLabel + 8 + pilW <= TOTAL_W;
         if (pil.length) svgBody += dessinePastilles(pil, pilSuite ? finLabel + 8 : x1 - 3 - pilW, cy - 8 - fsSub / 3);
+        if (p.code && p.nom) {
+          const xN = finLabel + 8 + (pil.length && pilSuite ? pilW + 4 : 0);
+          const tN = tronqueLargeur(p.nom, fsNom, TOTAL_W - xN - 8);
+          if (tN) svgBody += `<text x="${xN.toFixed(1)}" y="${(cy - 8).toFixed(1)}" font-size="${fsNom}" fill="#777" font-family="system-ui,sans-serif">${esc(tN)}</text>`;
+        }
         svgBody += `<g style="cursor:pointer" onclick="showGanttInfo(event, ${p.id})">
   <line x1="${x1.toFixed(1)}" y1="${cy.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${cy.toFixed(1)}" stroke="${barColor}" stroke-width="2"/>
   <circle cx="${x1.toFixed(1)}" cy="${cy.toFixed(1)}" r="3.2" fill="${barColor}"/>
