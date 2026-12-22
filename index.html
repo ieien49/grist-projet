@@ -8803,7 +8803,7 @@ while (cur2.getTime() < dEnd.getTime()) {
 
   // Pastilles à initiales des pilotes (3 au maximum, puis « +n »)
   const initiales = nom => {
-    const m = String(nom).trim().split(/[\s-]+/).filter(Boolean);
+    const m = String(nom).trim().split(/\s+/).filter(Boolean);
     return (m.length > 1 ? m[m.length - 1][0] + m[0][0] : (m[0] || '').slice(0, 2)).toUpperCase();
   };
   // Mesure réelle de la largeur d'un texte (évite le chevauchement avec les codes longs)
