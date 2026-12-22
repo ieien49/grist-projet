@@ -1974,6 +1974,13 @@ tr:hover .cr-del-btn { opacity: 1; }
           </select>
         </div>
         <div class="form-group">
+          <label class="field-label">Couleur</label>
+          <div style="display:flex;align-items:center;gap:8px">
+            <input type="color" id="a_couleur" value="#6B7280" style="width:36px;height:28px;padding:0;border:1px solid var(--border-strong);border-radius:4px;background:none;cursor:pointer" oninput="document.getElementById('a_couleurDefaut').checked=false">
+            <label style="font-size:12px;display:inline-flex;align-items:center;gap:5px;cursor:pointer"><input type="checkbox" id="a_couleurDefaut" checked onchange="if(this.checked)document.getElementById('a_couleur').value=acteurCouleur({role:document.getElementById('a_role').value})"> Couleur du rôle</label>
+          </div>
+        </div>
+        <div class="form-group">
           <label class="field-label">Direction</label>
           <select class="form-control" id="a_direction"><option value="">— Sélectionner —</option></select>
         </div>
@@ -2475,10 +2482,18 @@ grist.ready({
   requiredAccess: 'full'
 });
 
+// Couleur d'un acteur : couleur propre (colonne Acteurs.couleur, ex. #1A7A4F) sinon couleur de son rôle
+let acteursHasCouleur = false;
+function acteurCouleur(a) {
+  const c = String(a?.couleur || '').trim();
+  if (/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(c)) return c;
+  return (roleColors[a?.role] || { avatar: '#6B7280' }).avatar;
+}
 async function fetchActeurs() {
   try {
     const t = await grist.docApi.fetchTable('Acteurs');
     allActors = [];
+    acteursHasCouleur = !!(t && ('couleur' in t));
     if (t && t.id) {
       t.id.forEach((id, i) => {
         allActors.push({
@@ -2488,6 +2503,7 @@ async function fetchActeurs() {
           externe:   !!t.externe?.[i],
           role:      t.role?.[i]      || '',
           instance:  t.instance?.[i]  || null,
+          couleur:   t.couleur?.[i]   || '',
         });
       });
     }
@@ -2581,6 +2597,7 @@ const PCFG_REQUIRED_TABLES = [
     { id: 'direction', type: 'Int' },
     { id: 'instance',  type: 'RefList:Instances' },
     { id: 'externe',   type: 'Bool' },
+    { id: 'couleur',   type: 'Text' },
   ]},
   { id: 'Parametres', label: 'Paramètres', cols: [
     { id: 'cle',    type: 'Text' },
@@ -3660,7 +3677,7 @@ function renderOdjApercu() {
   }) : [];
 
   const membersHtml = members.map(a => {
-    const prc = roleColors[a.role] || { avatar: '#6B7280' };
+    const prc = { avatar: acteurCouleur(a) };
     const ini = (a.nom||'?').split(' ').map(w=>w[0]).join('').slice(0,2).toUpperCase();
     return `<span class="cr-pdf-member">
       <span style="display:inline-flex;width:18px;height:18px;border-radius:3px;background:${prc.avatar};align-items:center;justify-content:center;font-size:7px;font-weight:700;color:white;flex-shrink:0">${ini}</span>
@@ -3729,7 +3746,7 @@ function printOdj() {
   }) : [];
 
   const membersHtml = members.map(a => {
-    const prc = roleColors[a.role] || { avatar: '#6B7280' };
+    const prc = { avatar: acteurCouleur(a) };
     const ini = (a.nom||'?').split(' ').map(w=>w[0]).join('').slice(0,2).toUpperCase();
     return `<span style="display:inline-flex;align-items:center;gap:5px;padding:3px 8px 3px 4px;border:1px solid #e5e5e5;border-radius:20px">
       <span style="width:18px;height:18px;border-radius:3px;background:${prc.avatar};display:inline-flex;align-items:center;justify-content:center;font-size:7px;font-weight:700;color:white">${ini}</span>
@@ -6571,7 +6588,7 @@ function renderActeurs() {
 
   const tbody = data.map(a => {
     const initials  = (a.nom||'?').split(' ').map(w=>w[0]).join('').slice(0,2).toUpperCase();
-    const avatarBg  = (roleColors[a.role] || { avatar: '#6B7280' }).avatar;
+    const avatarBg  = acteurCouleur(a);
     const dirObj    = directions[a.direction];
     const instObjs  = getRefList(a.instance).map(v=>instances[v]||instances[resolveInstId(v)]).filter(Boolean);
     const rc        = roleClass(a.role);
@@ -6923,6 +6940,11 @@ function openActeurModal(actor = null) {
   const instIds = getRefList(actor?.instance);
   setSelectedInst(instIds);
   document.getElementById('a_externe').checked = actor?.externe || false;
+  {
+    const propre = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(String(actor?.couleur || '').trim());
+    document.getElementById('a_couleurDefaut').checked = !propre;
+    document.getElementById('a_couleur').value = propre ? actor.couleur.trim() : acteurCouleur({ role: actor?.role || '' });
+  }
   document.getElementById('acteurModalOverlay').classList.add('open');
   setTimeout(() => document.getElementById('a_nom').focus(), 80);
 }
@@ -6945,7 +6967,14 @@ async function saveActeur() {
     instance:  selectedInstances.length ? ['L', ...selectedInstances.map(Number)] : null,
     externe:   document.getElementById('a_externe').checked,
   };
+  const couleurChoisie = document.getElementById('a_couleurDefaut').checked ? '' : document.getElementById('a_couleur').value;
   try {
+    if (couleurChoisie && !acteursHasCouleur) {
+      // première couleur personnalisée : on crée la colonne Acteurs.couleur
+      await grist.docApi.applyUserActions([['AddColumn', 'Acteurs', 'couleur', { type: 'Text' }]]);
+      acteursHasCouleur = true;
+    }
+    if (acteursHasCouleur) fields.couleur = couleurChoisie;
     if (editingActeurId) {
       await grist.docApi.applyUserActions([['UpdateRecord','Acteurs',editingActeurId,fields]]);
       showToast('Acteur mis à jour');
@@ -7262,7 +7291,7 @@ function acQuiChipsHtml(a) {
   const acts = acQuiActors(a);
   if (!acts.length) return '<span style="color:var(--text-muted)">—</span>';
   return '<span style="display:inline-flex;flex-wrap:wrap;gap:4px 10px">' + acts.map(x => {
-    const prc = roleColors[x.role] || { avatar: '#6B7280' };
+    const prc = { avatar: acteurCouleur(x) };
     return `<span class="ac-resp"><span class="ac-resp-dot" style="background:${prc.avatar}">${acQuiInitials(x)}</span>${esc(x.nom)}</span>`;
   }).join('') + '</span>';
 }
@@ -7338,7 +7367,7 @@ function piloteChipsHtml(p) {
   const actors = projetPilotes(p);
   if (!actors.length) return '';
   return actors.map(a => {
-    const prc = roleColors[a.role] || { avatar: '#6B7280' };
+    const prc = { avatar: acteurCouleur(a) };
     const ini = (a.nom||'?').split(' ').map(w=>w[0]).join('').slice(0,2).toUpperCase();
     return `<span class="pilote-inline"><span class="pilote-av" style="background:${prc.avatar}">${ini}</span>${esc(a.nom)}</span>`;
   }).join(' ');
@@ -8765,7 +8794,7 @@ while (cur2.getTime() < dEnd.getTime()) {
     const liste = acts.filter(a => a && a.nom);
     const items = liste.slice(0, 3).map(a => ({
       txt: initiales(a.nom), titre: a.nom,
-      couleur: (roleColors[a.role] || { avatar: '#6B7280' }).avatar
+      couleur: acteurCouleur(a)
     }));
     if (liste.length > 3) items.push({ txt: '+' + (liste.length - 3), titre: liste.slice(3).map(a => a.nom).join(', '), couleur: '#9CA3AF' });
     return items;
@@ -9390,7 +9419,7 @@ function buildParticipantsHtml(rows, inst, forPrint) {
   const hasData = presents.length > 0 || excuses.length > 0;
 
   const memberPill = (a, status) => {
-    const prc = roleColors[a.role] || { avatar: '#6B7280' };
+    const prc = { avatar: acteurCouleur(a) };
     const ini = (a.nom||'?').split(' ').map(w=>w[0]).join('').slice(0,2).toUpperCase();
     const av = `<span style="display:inline-flex;width:18px;height:18px;border-radius:3px;background:${prc.avatar};align-items:center;justify-content:center;font-size:7px;font-weight:700;color:white;flex-shrink:0;vertical-align:middle">${ini}</span>`;
     const nameSpan = `<span style="font-size:11px;color:#333">${esc(a.nom)}</span>`;
@@ -9505,7 +9534,7 @@ function renderPdfView() {
       });
     if (!members.length) return '';
     const rows = members.map(a => {
-      const prc = roleColors[a.role] || { avatar: '#6B7280' };
+      const prc = { avatar: acteurCouleur(a) };
       const ini = (a.nom||'?').split(' ').map(w=>w[0]).join('').slice(0,2).toUpperCase();
       return `<span class="cr-pdf-member">
         <span style="display:inline-flex;width:18px;height:18px;border-radius:3px;background:${prc.avatar};align-items:center;justify-content:center;font-size:7px;font-weight:700;color:white;flex-shrink:0;vertical-align:middle">${ini}</span>
@@ -13575,7 +13604,7 @@ function copyOdjForOutlook() {
 
   const avatarCell = (a, bgColor) => {
     const ini = (a.nom||'?').split(' ').map(w=>w[0]).join('').slice(0,2).toUpperCase();
-    const prc = roleColors[a.role] || { avatar: '#6B7280' };
+    const prc = { avatar: acteurCouleur(a) };
     const col = bgColor || prc.avatar;
     return `<td width="24" valign="middle" style="padding:2px 6px 2px 0">
       <div style="width:22px;height:22px;border-radius:4px;background:${col};display:inline-block;
@@ -13585,7 +13614,7 @@ function copyOdjForOutlook() {
   };
 
   const participantRow = (a, label, labelColor) => {
-    const prc = roleColors[a.role] || { avatar: '#6B7280' };
+    const prc = { avatar: acteurCouleur(a) };
     return `<tr>
       ${avatarCell(a, prc.avatar)}
       <td valign="middle" style="padding:2px 0;font-family:Arial,sans-serif;font-size:12px;color:#333333">
